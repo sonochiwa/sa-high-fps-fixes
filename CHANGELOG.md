@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.2
+
+- Fixed cars repeatedly rolling over without steering input at high FPS.
+  When a slow car lands on one side, the game helps it back onto its
+  wheels. The existing `[stability] roofRocking` fix now scales that push
+  with frame time to keep the car from tipping over the opposite side.
+  This change leaves rotation in midair alone.
+
+**Updating from 2.0.0 or 2.0.1?** Replace only `HighFpsFixes.asi`. Keep your
+INI and leave `roofRocking = true` to enable the fix.
+
+**Updating from 1.x?** Back up your settings, replace both the ASI and INI,
+and reapply custom settings manually. Russian and Brazilian Portuguese
+INIs are in `locales/ru` and `locales/pt-BR`.
+
 ## 2.0.1
 
 - Fixed the main menu getting stuck at 30 FPS when the in-game frame

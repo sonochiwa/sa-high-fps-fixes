@@ -20,7 +20,7 @@
 param(
     [string[]]$Scenarios = @('timer', 'countdown', 'burning', 'explosion', 'teargas',
         'forklift', 'firetruck', 'parking', 'park_drop', 'park_wake', 'braking', 'cornering', 'sinking', 'boat', 'boat_coast',
-        'rate_sites', 'wheel_landing', 'skimmer_water', 'barrel_roll', 'roof_roll', 'roof_profile', 'roof_rocking', 'nrg', 'bmx', 'quad', 'monster',
+        'rate_sites', 'wheel_landing', 'skimmer_water', 'barrel_roll', 'passive_roll', 'roof_roll', 'roof_profile', 'roof_rocking', 'nrg', 'bmx', 'quad', 'monster',
         'nrg_slide', 'nrg_coast', 'pcj_slide',
         'world_timers', 'world_checks', 'police',
         'hydraulics', 'engine_revs', 'siren', 'plane', 'plane_gentle', 'plane_damaged', 'plane_rudder',

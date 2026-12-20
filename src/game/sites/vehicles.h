@@ -12,6 +12,15 @@ constexpr std::array<uint8_t, 6> kExpectedAutomobileControl{
     0x81, 0xEC, 0xD8, 0x00, 0x00, 0x00
 };
 
+// CAutomobile::ProcessSuspension helps slow cars back onto their wheels
+// when only one side touches and the body is steeply banked. It reads
+// the same per-frame impulse for ApplyTurnForce and ApplyMoveForce.
+constexpr uintptr_t kSideRecovery = 0x006B0573;
+constexpr uintptr_t kSideRecoveryReturn = 0x006B057B;
+constexpr std::array<uint8_t, 8> kExpectedSideRecovery{
+    0xD9, 0x44, 0x24, 0x14, 0x0F, 0xBF, 0x56, 0x22
+};
+
 // Helicopter rotor: the two per-frame spin-up steps in
 // `CHeli::ProcessFlyingCarStuff`, a fraction of the final rotor speed whose
 // operand is read through the instruction at 0x6C4EFE.

@@ -15,6 +15,7 @@ namespace hff::vehicles {
 namespace {
 
 DetourPatch g_control{};
+SitePatch g_sideRecovery{};
 void* g_car{};
 uint32_t g_frame{};
 bool g_tick{};
@@ -93,6 +94,28 @@ bool RestingOnRoof(const uint8_t* car) {
         }
     }
     return TimeStepRatio() < 1.0f;
+}
+
+// The stock impulse is applied once per frame even without steering.
+// Keep the original status-dependent magnitude at 30 FPS and below.
+float __cdecl SideRecoveryRatio() {
+    const float ratio = TimeStepRatio();
+    return ratio > 0.0f && ratio < 1.0f ? ratio : 1.0f;
+}
+
+__declspec(naked) void SideRecoveryThunk() {
+    __asm {
+        push eax
+        push ecx
+        call SideRecoveryRatio
+        pop ecx
+        pop eax
+        fmul dword ptr [esp + 0x14]
+        // The lateral push uses this local again after the turn impulse.
+        fst dword ptr [esp + 0x14]
+        movsx edx, word ptr [esi + 0x22]
+        jmp kSideRecoveryReturn
+    }
 }
 
 // Only adjust the pending friction torque about the vehicle's longitudinal
@@ -189,13 +212,15 @@ bool InstallParkedCarSteps() {
 
 bool InstallRoofRockingFix() {
     PatchSet patches("Roof rocking");
-    if (!EnsureCarSteps(patches)) {
+    if (!patches.Track(InstallJump(g_sideRecovery, kSideRecovery, &SideRecoveryThunk,
+                                   kExpectedSideRecovery), g_sideRecovery)
+        || !EnsureCarSteps(patches)) {
         Log("Roof rocking skipped: vehicle physics hooks unavailable.");
         return false;
     }
     patches.Commit();
     g_roofEnabled = true;
-    Log("Installed roof rocking and rollover friction correction.");
+    Log("Installed roof rocking, rollover friction and side recovery corrections.");
     return true;
 }
 

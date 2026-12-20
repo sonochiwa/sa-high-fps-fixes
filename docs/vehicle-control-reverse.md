@@ -325,6 +325,26 @@ an inverted automobile and an existing roll faster than the rocking range.
 The 60% share is empirical. Scaling the whole impulse caused excessive
 overshoot on the Banshee. This path does not group frames.
 
+### Recovering from a side landing without steering
+
+At low speed, when only one side of the suspension is compressed and
+the car is tilted far enough, `CAutomobile::ProcessSuspension` applies
+a righting torque and a lateral push every frame. At 600 FPS this gives
+the car twenty opportunities per 30 FPS frame to add momentum. Once
+the opposite wheels touch, the assist can start another roll.
+
+With `roofRocking` enabled, the hook at `0x6B0573` scales the shared
+force on the stack by the fraction of a 30 FPS frame, capped at one.
+This preserves the game's status multiplier, both directions and the
+contact checks. The hook runs only inside the assist branch.
+
+The `passive_roll` test starts a Banshee tilted 70 degrees on the
+airport apron with a small initial roll and clears the controller state
+each frame. It measures the largest rotation from the starting pose
+and total angular travel over seven seconds. To count as settled, all
+four wheels must be down at the end and angular travel over the last
+three seconds must be less than one degree.
+
 ### Parked cars
 
 `vehiclePhysicsSleep` covers two effects in addition to the delay before

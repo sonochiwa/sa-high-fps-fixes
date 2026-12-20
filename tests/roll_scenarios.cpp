@@ -4,6 +4,7 @@
 #include "game/sites/wheels.h"
 
 #include <cmath>
+#include <cstring>
 #include <iterator>
 
 namespace scenarios {
@@ -132,6 +133,49 @@ bool RoofRoll(const Frame& frame) {
     }
     return true;
 }
+
+// A Banshee touches down on one side at 70 degrees from upright.
+// With the unscaled suspension assist it can tip straight over the
+// opposite wheels and keep rolling without any steering.
+namespace passive {
+float peak{}, late{}, travel{};
+
+bool Start() {
+    g_vehicle = game::SpawnVehicle(kModel);
+    if (!g_vehicle) { return false; }
+    game::PutPlayerIn(g_vehicle);
+    const float z = game::GroundZ(1690.0f, -2550.0f);
+    game::Teleport(g_vehicle, {1690.0f, -2550.0f, z + 1.15f});
+    FaceLevel(g_vehicle, 0.0f, 1.0f);
+    auto* matrix = Field<uint8_t*>(g_vehicle, game::kEntityMatrix);
+    Field<Vector>(matrix, game::kMatrixRight) = {0.34202014f, 0.0f, 0.93969262f};
+    Field<Vector>(matrix, game::kMatrixUp) = {-0.93969262f, 0.0f, 0.34202014f};
+    Field<Vector>(g_vehicle, game::kPhysicalMoveSpeed) = {};
+    Field<Vector>(g_vehicle, game::kPhysicalTurnSpeed) = {0.0f, 0.012f, 0.0f};
+    g_previous = Roll(g_vehicle);
+    g_degrees = peak = late = travel = 0.0f;
+    return true;
+}
+
+void Input(const Frame&, uint8_t* pad) {
+    std::memset(pad, 0, game::kControllerStateSize);
+}
+
+bool Step(const Frame& frame) {
+    const float previous = g_degrees;
+    MeasureRoll();
+    const float delta = std::fabs(g_degrees - previous);
+    travel += delta;
+    peak = std::fmax(peak, std::fabs(g_degrees));
+    if (frame.seconds >= 4.0f) { late += delta; }
+    if (!At(frame, 7.0f)) { return false; }
+    Record("passive_roll", "peak_deg", peak);
+    Record("passive_roll", "travel_deg", travel);
+    Record("passive_roll", "settled", late < 1.0f &&
+           Field<uint8_t>(g_vehicle, hff::kAutomobileContactWheels) == 4);
+    return true;
+}
+}  // namespace passive
 
 // A stationary bike used to hang in the air. Relaunch the same vehicle
 // with forward speed to measure pitch and yaw independently of that bug.
@@ -283,6 +327,7 @@ const harness::Scenario kList[] = {
     {"quad", [] { return StartFlight(471, "quad"); }, Flight, nullptr},
     {"monster", [] { return StartFlight(444, "monster"); }, Flight, nullptr},
     {"barrel_roll", StartBarrelRoll, BarrelRoll, nullptr},
+    {"passive_roll", passive::Start, passive::Step, passive::Input},
     {"roof_roll", StartRoofRoll, RoofRoll, Steer},
     {"roof_profile", [] {
         if (!StartRoofRoll()) { return false; }

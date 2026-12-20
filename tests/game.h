@@ -90,6 +90,7 @@ constexpr uintptr_t kGameProcess = 0x53BEE0;
 // CPad::Pads[0]: NewState, the CControllerState the game reads after
 // UpdatePads, then DisablePlayerControls.
 constexpr uintptr_t kPad = 0xB73458;
+constexpr size_t kControllerStateSize = 0x30;
 constexpr size_t kPadLeftStickX = 0x00;
 constexpr size_t kPadLeftStickY = 0x02;
 constexpr size_t kPadRightStickY = 0x06;

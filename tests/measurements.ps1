@@ -20,6 +20,7 @@ $requiredMetrics = @{
     skimmer_water = 'drag_reference'
     barrel_roll = 'spin_retained degrees'
     roof_roll = 'degrees upright'
+    passive_roll = 'peak_deg travel_deg settled'
     roof_profile = 'degrees upright side_deg_s landing_deg_s overshoot_deg'
     park_drop = 'height contact drop after_push'
     park_wake = 'height contact drop after_push'

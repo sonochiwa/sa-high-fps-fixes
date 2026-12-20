@@ -23,7 +23,7 @@ namespace hff {
 // `oldTotal + milliseconds * rate` back into the counter, and that store loses
 // its fraction every frame as well.
 //
-// Twenty one call sites, all of them `call _ftol`, are repointed at one wrapper
+// The call sites, all of them `call _ftol`, are repointed at one wrapper
 // that carries the discarded fraction into the next frame. The wrapper
 // identifies the site by its return address, so each counter gets its own
 // carry.

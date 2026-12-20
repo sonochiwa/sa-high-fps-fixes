@@ -1,6 +1,8 @@
 #include "scenario_tools.h"
 
 #include "core/hook.h"
+#include "game/addresses.h"
+#include "game/sites/framerate.h"
 
 #include "MinHook.h"
 
@@ -29,6 +31,115 @@ bool Step(const Frame& frame) {
     return true;
 }
 }  // namespace timer
+
+// Optional compatibility probe. Run with -Settings fpsLimit=90. The harness
+// controls virtual time, so inspect the actual limiter after the game loads.
+namespace limiter {
+bool Start() {
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    if (!At(frame, 1.0f)) {
+        return false;
+    }
+    Record("limiter", "widescreen_loaded", GetModuleHandleA(hff::kWidescreenFixModule) != nullptr);
+    Record("limiter", "gate_opcode", At<uint8_t>(hff::kFrameLimiterGate));
+    Record("limiter", "startup_limit", At<uint32_t>(hff::kFrameLimitStoreOperand));
+    Record("limiter", "game_limit", At<uint32_t>(hff::kFrameLimit));
+    return true;
+}
+}  // namespace limiter
+
+// Simulate the script and area inputs to the mission limiter using a sleeping
+// script. This checks the cap and its restoration without advancing a save.
+namespace mission_limit {
+uint32_t g_savedLimit{};
+char* g_name{};
+char g_saved[game::kScriptNameSize]{};
+int32_t g_area{};
+uint8_t g_widescreen{};
+char* g_second{};
+char g_secondSaved[game::kScriptNameSize]{};
+
+bool Start() {
+    const auto script = At<uintptr_t>(game::kActiveScripts);
+    if (!script) {
+        return false;
+    }
+    const auto next = At<uintptr_t>(script + game::kScriptNext);
+    g_second = next ? reinterpret_cast<char*>(next + game::kScriptName) : nullptr;
+    if (g_second) {
+        std::memcpy(g_secondSaved, g_second, sizeof(g_secondSaved));
+    }
+    g_name = reinterpret_cast<char*>(script + game::kScriptName);
+    std::memcpy(g_saved, g_name, sizeof(g_saved));
+    g_area = At<int32_t>(hff::kGameCurrentArea);
+    g_widescreen = At<uint8_t>(hff::kCameraWideScreenOn);
+    g_savedLimit = At<uint32_t>(hff::kFrameLimit);
+    Record("mission_limit", "before", g_savedLimit);
+    std::memcpy(g_name, "DRUGS1\0", sizeof(g_saved));
+    At<int32_t>(hff::kGameCurrentArea) = 1;
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    if (frame.index == 4) {
+        Record("mission_limit", "inside", At<uint32_t>(hff::kFrameLimit));
+        At<uint8_t>(hff::kCameraWideScreenOn) = 1;
+    }
+    if (frame.index == 8) {
+        Record("mission_limit", "overlap", At<uint32_t>(hff::kFrameLimit));
+        At<int32_t>(hff::kGameCurrentArea) = 0;
+    }
+    if (frame.index == 12) {
+        Record("mission_limit", "letterbox", At<uint32_t>(hff::kFrameLimit));
+        At<uint8_t>(hff::kCameraWideScreenOn) = g_widescreen;
+    }
+    if (frame.index == 16) {
+        Record("mission_limit", "outside", At<uint32_t>(hff::kFrameLimit));
+        if (g_second) {
+            At<int32_t>(hff::kGameCurrentArea) = 1;
+            std::memcpy(g_second, "POOL2\0\0", sizeof(g_secondSaved));
+        }
+    }
+    if (g_second && frame.index == 20) {
+        Record("mission_limit", "pool_last", At<uint32_t>(hff::kFrameLimit));
+        std::memcpy(g_name, "POOL2\0\0", sizeof(g_saved));
+        std::memcpy(g_second, "DRUGS1\0", sizeof(g_secondSaved));
+    }
+    if (frame.index < 24u) {
+        return false;
+    }
+    if (g_second && frame.index == 24) {
+        Record("mission_limit", "pool_first", At<uint32_t>(hff::kFrameLimit));
+        std::memcpy(g_second, g_secondSaved, sizeof(g_secondSaved));
+    }
+    if (frame.index == 24) {
+        std::memcpy(g_name, "DRUGS1\0", sizeof(g_saved));
+        At<int32_t>(hff::kGameCurrentArea) = 1;
+    }
+    if (frame.index == 28) { At<uint32_t>(hff::kFrameLimit) = 45; }
+    if (frame.index == 32) {
+        Record("mission_limit", "external_inside", At<uint32_t>(hff::kFrameLimit));
+        At<int32_t>(hff::kGameCurrentArea) = 0;
+    }
+    if (frame.index == 36) {
+        Record("mission_limit", "external_after", At<uint32_t>(hff::kFrameLimit));
+        At<int32_t>(hff::kGameCurrentArea) = 1;
+    }
+    if (frame.index == 40) {
+        At<uint32_t>(hff::kFrameLimit) = 48;
+        At<int32_t>(hff::kGameCurrentArea) = 0;
+    }
+    if (frame.index < 44) { return false; }
+    Record("mission_limit", "external_last", At<uint32_t>(hff::kFrameLimit));
+    At<uint32_t>(hff::kFrameLimit) = g_savedLimit;
+    std::memcpy(g_name, g_saved, sizeof(g_saved));
+    At<int32_t>(hff::kGameCurrentArea) = g_area;
+    return true;
+}
+}  // namespace mission_limit
 
 // The on-screen mission clock, started at ten minutes and read four seconds
 // later. Every script sleeps through the test, so a global only Zeroing In
@@ -337,6 +448,8 @@ bool Step(const Frame& frame) {
 }  // namespace police
 
 const harness::Scenario kList[] = {
+    {"mission_limit", mission_limit::Start, mission_limit::Step, nullptr},
+    {"limiter", limiter::Start, limiter::Step, nullptr},
     {"police", police::Start, police::Step, nullptr},
     {"world_timers", world_timers::Start, world_timers::Step, nullptr},
     {"world_checks", world_checks::Start, world_checks::Step, nullptr},

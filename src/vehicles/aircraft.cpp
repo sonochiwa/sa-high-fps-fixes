@@ -27,6 +27,16 @@ SitePatch g_aiAircraftSteerPatch{};
 SitePatch g_skimmerResistancePatch{};
 std::array<SitePatch, 3> g_planeDamageDecayPatches{};
 SitePatch g_swatRopePatch{};
+SitePatch g_planeThrottlePatch{};
+
+// Throttle is read anew every frame. Scaling this offset by the current
+// timestep makes a damaged engine run almost at full power at high FPS.
+__declspec(naked) void PlaneThrottleThunk() {
+    __asm {
+        fmul g_originalTimeStepValue
+        ret
+    }
+}
 
 using PartStatusFn = uint8_t(__thiscall*)(void*, uint8_t);
 
@@ -70,7 +80,8 @@ float AxisKeptShare(uintptr_t plane, const PlaneAxis& axis, float step, size_t& 
 // an equal root of g, so the frame keeps g in all.
 float __cdecl PlaneDamageDecay(float share, uintptr_t plane, int32_t axis) {
     __try {
-        const float ratio = TimeStepRatio();
+        const float reference = handling::PlaneSteeringStep();
+        const float ratio = ReadGameFloat(kTimerTimeStep, reference) / reference;
         if (!(ratio > 0.0f && ratio < 1.0f) || axis < 0
             || static_cast<size_t>(axis) >= std::size(kPlaneAxes)) {
             return share;
@@ -78,7 +89,7 @@ float __cdecl PlaneDamageDecay(float share, uintptr_t plane, int32_t axis) {
         const float step = ReadGameFloat(kPlaneSteerInputConstant, 0.2f);
         size_t damaged = 0;
         const float kept = AxisKeptShare(plane, kPlaneAxes[axis], step, damaged);
-        const float closed = step * kOriginalTimeStep;
+        const float closed = step * reference;
         const float frameClosed = handling::PlaneSteerShare();
         if (damaged == 0 || !(kept > 0.0f && kept < 1.0f)
             || !(closed > 0.0f && closed < 1.0f)
@@ -173,16 +184,16 @@ float ReadHeliRotorFinalSpeed() {
 
 float __cdecl GetHeliRotorSlowStep() {
     return (ReadHeliRotorFinalSpeed() / kHeliRotorSpeedDivisor)
-         * TimeStepRatio();
+         * FrameCorrectionRatio(Mechanic::heliRotorSpeed);
 }
 
 float __cdecl GetHeliRotorFastStep() {
     return (ReadHeliRotorFinalSpeed() / kHeliRotorSpeedDivisor) * 3.0f
-         * TimeStepRatio();
+         * FrameCorrectionRatio(Mechanic::heliRotorSpeed);
 }
 
 float __cdecl GetSkimmerResistance() {
-    return ReadGameFloat(kSkimmerResistanceConstant, 30.0f) * TimeStepRatio();
+    return ReadGameFloat(kSkimmerResistanceConstant, 30.0f) * FrameCorrectionRatio(Mechanic::skimmerResistance);
 }
 
 __declspec(naked) void HeliRotorSlowThunk() {
@@ -326,7 +337,10 @@ bool InstallDamagedPlaneControlFix() {
         || !patches.Track(InstallCall(g_planeDamageDecayPatches[2], kPlaneDamageRollDecay,
                                       &PlaneDamageRollDecayThunk,
                                       kExpectedPlaneDamageRollDecay),
-                          g_planeDamageDecayPatches[2])) {
+                          g_planeDamageDecayPatches[2])
+        || !patches.Track(InstallCall(g_planeThrottlePatch, kPlaneThrottleSputter,
+                                      &PlaneThrottleThunk, kExpectedPlaneThrottleSputter),
+                          g_planeThrottlePatch)) {
         Log("Damaged plane control fix skipped: CPlane::ProcessFlyingCarStuff bytes "
             "do not match GTA SA 1.0 US.");
         return false;

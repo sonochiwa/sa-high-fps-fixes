@@ -12,9 +12,6 @@ struct FixSpec {
     bool defaultOn{true};
 };
 
-// Reads `classicHandling`. With it on, the handling switches added since
-// 1.3.0 install nothing, whatever their own keys say.
-void ReadClassicHandling();
 // Installs the fix when its key is on and counts the result.
 void InstallFix(const char* section, const char* key, const char* name,
                 bool (*installer)(), bool defaultOn = true);
@@ -30,9 +27,12 @@ void InstallFixes(const FixSpec (&fixes)[Count]) {
 // Counts fixes installed outside InstallFix.
 void CountInstall(bool installed);
 void CountDisabled(size_t fixes, const char* message);
+enum class Outcome { installed, failed, delegated, partial };
+void CountPending();
+void CompletePending(Outcome outcome);
+void CountPartial();
 void LogInstallSummary();
-// Set once the initialization thread has installed every fix, so a fix that
-// patches later from the game thread does not race it.
+// Publish the callback table only after installation completes.
 void MarkFixesInstalled();
 bool FixesInstalled();
 

@@ -8,9 +8,9 @@
 namespace scenarios {
 
 const harness::Scenario* Find(const char* name) {
-    const std::array<ScenarioList, 7> lists{
+    const std::array<ScenarioList, 8> lists{
         WorldScenarios(), VehicleScenarios(), AircraftScenarios(), PedScenarios(),
-        BikeScenarios(), RollScenarios(), ScriptScenarios()
+        BikeScenarios(), RollScenarios(), ScriptScenarios(), RateScenarios()
     };
     for (const ScenarioList& list : lists) {
         for (size_t i = 0; i < list.count; ++i) {

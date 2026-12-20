@@ -14,6 +14,14 @@ struct Vector {
     float z;
 };
 
+// CPhysical::ApplyAirResistance for the optional rotation probe.
+constexpr uintptr_t kApplyAirResistance = 0x544C40;
+// CVehicle::ApplyBoatWaterResistance and the model's boat handling data.
+constexpr uintptr_t kApplyBoatWaterResistance = 0x6D2740;
+constexpr uintptr_t kGetBoatPointer = 0x6F5300;
+constexpr uintptr_t kHandlingManager = 0xC2B9C8;
+constexpr size_t kVehicleHandlingData = 0x384;
+
 // gGameState and the values the start-up passes through.
 constexpr uintptr_t kGameState = 0xC8D4C0;
 constexpr int32_t kStatePlayingLogo = 2;

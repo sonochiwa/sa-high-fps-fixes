@@ -10,13 +10,13 @@ namespace hff {
 
 namespace {
 
-std::string g_logPath;
+std::wstring g_logPath;
 
 } // namespace
 
-void OpenLog(const std::string& path) {
+void OpenLog(const std::wstring& path) {
     FILE* file{};
-    if (path.empty() || fopen_s(&file, path.c_str(), "w") != 0 || !file) {
+    if (path.empty() || _wfopen_s(&file, path.c_str(), L"w") != 0 || !file) {
         return;
     }
     std::fprintf(file, "%s v%s\n", PLUGIN_NAME, PLUGIN_VERSION);
@@ -30,7 +30,7 @@ void Log(const char* message) {
     }
 
     FILE* file{};
-    if (fopen_s(&file, g_logPath.c_str(), "a") == 0 && file) {
+    if (_wfopen_s(&file, g_logPath.c_str(), L"a") == 0 && file) {
         SYSTEMTIME time{};
         GetLocalTime(&time);
         std::fprintf(file, "[%02u:%02u:%02u] %s\n", time.wHour, time.wMinute,

@@ -38,8 +38,8 @@ constexpr std::array<std::array<uint8_t, 6>, 4> kExpectedRailWheelSpin{{
     {0xD8, 0x86, 0x34, 0x08, 0x00, 0x00},
 }};
 
-// Burnout: the 3000.0 wheel speed `CAutomobile::ProcessCarWheelPair` adds per
-// frame while the car burns out.
+// Burnout: CAutomobile::ProcessCarWheelPair limits the steering torque
+// with min(1, 3000 / turnMass) while the driven rear wheels lose grip.
 constexpr uintptr_t kBurnoutPatch = 0x006A4FE6;
 constexpr uintptr_t kBurnoutReturn = 0x006A4FEC;
 constexpr uintptr_t kBurnoutConstant = 0x00859A94;
@@ -65,7 +65,9 @@ constexpr std::array<uint8_t, 6> kExpectedBurnout{
 // steps mirrored across the left and right wheel.
 //
 // `burnout` also patches this function, at 0x6A4FE6, where it scales the 3000.0
-// burnout speed constant. That is a different site and the two do not overlap.
+// burnout steering constant. That is a different site and the two do not overlap.
+// CAutomobile::ProcessCarWheelPair stores the four angular speeds here.
+constexpr size_t kCarWheelSpeeds = 0x848;
 constexpr uintptr_t kWheelSpinDecelLeft = 0x006A5DB2;
 constexpr uintptr_t kWheelSpinDecelRight = 0x006A5F1D;
 constexpr uintptr_t kWheelSpinAccelLeft = 0x006A5DF7;

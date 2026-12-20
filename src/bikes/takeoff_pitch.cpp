@@ -2,6 +2,7 @@
 
 #include "bikes/bmx_jump.h"
 #include "bikes/process_control.h"
+#include "core/timestep.h"
 #include "core/config.h"
 #include "core/log.h"
 #include "core/patch.h"
@@ -30,16 +31,16 @@ namespace hff::bikes {
 
 namespace {
 
-SitePatch g_bikePitchExperimentPatch{};
-uintptr_t g_bikePitchExperimentBike{};
-float g_bikePitchExperimentBefore[3]{};
-float g_bikePitchExperimentAxis[3]{};
-float g_bikePitchExperimentStrength{1.0f};
-float g_bikePitchExperimentFrameCorrection{};
-bool g_bikePitchExperimentActive{};
+SitePatch g_bikeTakeoffPitchPatch{};
+uintptr_t g_bikeTakeoffPitchBike{};
+float g_bikeTakeoffPitchBefore[3]{};
+float g_bikeTakeoffPitchAxis[3]{};
+float g_bikeTakeoffPitchStrength{1.0f};
+float g_bikeTakeoffPitchFrameCorrection{};
+bool g_bikeTakeoffPitchActive{};
 
-void __cdecl BeginBikePitchExperiment(uintptr_t bike) {
-    g_bikePitchExperimentActive = false;
+void __cdecl BeginBikeTakeoffPitch(uintptr_t bike) {
+    g_bikeTakeoffPitchActive = false;
     __try {
         const float timeStep = *reinterpret_cast<const float*>(kTimerTimeStep);
         if (!bike || !std::isfinite(timeStep) || timeStep <= 0.0f
@@ -95,39 +96,39 @@ void __cdecl BeginBikePitchExperiment(uintptr_t bike) {
             if (!std::isfinite(turn[i]) || !std::isfinite(right[i])) {
                 return;
             }
-            g_bikePitchExperimentBefore[i] = turn[i];
-            g_bikePitchExperimentAxis[i] = right[i];
+            g_bikeTakeoffPitchBefore[i] = turn[i];
+            g_bikeTakeoffPitchAxis[i] = right[i];
             axisLengthSquared += right[i] * right[i];
         }
         if (!std::isfinite(axisLengthSquared) || axisLengthSquared < 0.25f) {
             return;
         }
 
-        g_bikePitchExperimentBike = bike;
-        g_bikePitchExperimentFrameCorrection = std::clamp(
+        g_bikeTakeoffPitchBike = bike;
+        g_bikeTakeoffPitchFrameCorrection = std::clamp(
             1.0f - timeStep / kOriginalTimeStep, 0.0f, 1.0f);
-        g_bikePitchExperimentActive = true;
+        g_bikeTakeoffPitchActive = true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_bikePitchExperimentActive = false;
+        g_bikeTakeoffPitchActive = false;
     }
 }
 
-void __cdecl FinishBikePitchExperiment() {
-    if (!g_bikePitchExperimentActive) {
+void __cdecl FinishBikeTakeoffPitch() {
+    if (!g_bikeTakeoffPitchActive) {
         return;
     }
-    g_bikePitchExperimentActive = false;
+    g_bikeTakeoffPitchActive = false;
 
     __try {
         auto* turn = reinterpret_cast<float*>(
-            g_bikePitchExperimentBike + kPhysicalTurnSpeed);
+            g_bikeTakeoffPitchBike + kPhysicalTurnSpeed);
         float pitchDelta = 0.0f;
         float axisLengthSquared = 0.0f;
         for (size_t i = 0; i < 3; ++i) {
-            const float delta = turn[i] - g_bikePitchExperimentBefore[i];
-            pitchDelta += delta * g_bikePitchExperimentAxis[i];
-            axisLengthSquared += g_bikePitchExperimentAxis[i]
-                               * g_bikePitchExperimentAxis[i];
+            const float delta = turn[i] - g_bikeTakeoffPitchBefore[i];
+            pitchDelta += delta * g_bikeTakeoffPitchAxis[i];
+            axisLengthSquared += g_bikeTakeoffPitchAxis[i]
+                               * g_bikeTakeoffPitchAxis[i];
         }
         if (!std::isfinite(pitchDelta) || pitchDelta <= 0.0f
             || !std::isfinite(axisLengthSquared)
@@ -136,10 +137,10 @@ void __cdecl FinishBikePitchExperiment() {
         }
 
         const float projection = (pitchDelta / axisLengthSquared)
-                               * g_bikePitchExperimentStrength
-                               * g_bikePitchExperimentFrameCorrection;
+                               * g_bikeTakeoffPitchStrength
+                               * g_bikeTakeoffPitchFrameCorrection;
         for (size_t i = 0; i < 3; ++i) {
-            turn[i] -= g_bikePitchExperimentAxis[i] * projection;
+            turn[i] -= g_bikeTakeoffPitchAxis[i] * projection;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -150,12 +151,12 @@ void __cdecl FinishBikePitchExperiment() {
 // callee expects its first float and would then corrupt the caller's stack. Make
 // a private copy of all six arguments for the nested call and reproduce the
 // original `ret 18h` when the wrapper itself returns.
-__declspec(naked) void BikePitchExperimentThunk() {
+__declspec(naked) void BikeTakeoffPitchThunk() {
     __asm {
         pushfd
         pushad
         push ecx
-        call BeginBikePitchExperiment
+        call BeginBikeTakeoffPitch
         add esp, 4
         popad
         popfd
@@ -169,25 +170,88 @@ __declspec(naked) void BikePitchExperimentThunk() {
         call kApplyTurnForce
         pushfd
         pushad
-        call FinishBikePitchExperiment
+        call FinishBikeTakeoffPitch
         popad
         popfd
         ret 0x18
     }
 }
 
+// The pitch factor is nonlinear. Recomputing it from a slower spin on each
+// substep weakens the damping even though the game already scales its exponent.
+// Sample it at takeoff and once per original frame while both wheels are free.
+// Only the pitch impulse runs at 30 Hz. Steering, movement and roll stay live.
+SitePatch g_pitchStepPatch{};
+float g_pitchStrength{};
+const uint8_t* g_airborneBike{};
+uint32_t g_pitchFrame{};
+double g_pitchCredit{};
+
+float __cdecl BikePitchStep(const uint8_t* bike) {
+    const float step = *reinterpret_cast<const float*>(kTimerTimeStep);
+    if (!(step > 0.0f && step < ReferenceStep(Mechanic::airborneRotation))
+        || !IsDrivenByLocalPlayer(reinterpret_cast<uintptr_t>(bike))) {
+        return step;
+    }
+    const auto* wheels = reinterpret_cast<const float*>(bike + kBikeWheelRatios);
+    for (size_t i = 0; i < 4; ++i) {
+        if (wheels[i] < 1.0f) {
+            g_airborneBike = nullptr;
+            return step;
+        }
+    }
+    const uint32_t frame = *reinterpret_cast<const uint32_t*>(kFrameCounter);
+    if (g_airborneBike != bike || frame - g_pitchFrame != 1) {
+        g_pitchCredit = 1.0;
+    }
+    g_airborneBike = bike;
+    g_pitchFrame = frame;
+    // Allow for rounding when a whole number of steps makes one tick.
+    const bool tick = g_pitchCredit >= 1.0 - 1.0e-6;
+    if (tick) {
+        g_pitchCredit -= 1.0;
+    }
+    g_pitchCredit += step / ReferenceStep(Mechanic::airborneRotation);
+    const float exponent = tick ? ReferenceStep(Mechanic::airborneRotation) : 0.0f;
+    return step + (exponent - step) * g_pitchStrength;
+}
+
+// Save the base across the helper and put it back under the exponent for
+// the game's _CIpow call. That call also clobbers eax, ecx and edx.
+__declspec(naked) void BikePitchStepThunk() {
+    __asm {
+        sub esp, 8
+        fstp qword ptr [esp]
+        push esi
+        call BikePitchStep
+        add esp, 4
+        fld qword ptr [esp]
+        add esp, 8
+        fxch st(1)
+        ret
+    }
+}
+
 } // namespace
 
-bool InstallBikePitchExperiment() {
-    PatchSet patches("Bike pitch experiment");
-    g_bikePitchExperimentStrength = static_cast<float>(std::clamp(
-        ReadNumber("vehicles", "bikePitchExperimentStrength", 100), 0, 100))
-                                  / 100.0f;
+bool InstallAirbornePitchDamping(float strength) {
+    g_pitchStrength = strength;
+    if (strength == 0.0f || InstallCall(g_pitchStepPatch, kBikePitchStep,
+                                       &BikePitchStepThunk, kExpectedBikePitchStep)) {
+        return true;
+    }
+    Log("Bike pitch damping skipped: unexpected CBike::ProcessControl bytes.");
+    return false;
+}
+
+bool InstallBikeTakeoffPitch() {
+    PatchSet patches("Bike takeoff pitch fix");
+    g_bikeTakeoffPitchStrength = ReadStrength("bikeTakeoffPitchStrength") / 100.0f;
     if (!patches.Track(
-            RepointCall(g_bikePitchExperimentPatch, kBikeWheelTurnForceCall,
-                        kApplyTurnForce, &BikePitchExperimentThunk),
-            g_bikePitchExperimentPatch)) {
-        Log("Bike pitch experiment skipped: wheel-contact ApplyTurnForce call "
+            RepointCall(g_bikeTakeoffPitchPatch, kBikeWheelTurnForceCall,
+                        kApplyTurnForce, &BikeTakeoffPitchThunk),
+            g_bikeTakeoffPitchPatch)) {
+        Log("Bike takeoff pitch fix skipped: wheel-contact ApplyTurnForce call "
             "does not match GTA SA 1.0 US.");
         return false;
     }
@@ -195,7 +259,7 @@ bool InstallBikePitchExperiment() {
     if (!EnsureBikeProcessControlHook()
         || (!bikeHookWasInstalled
             && !patches.Track(true, BikeProcessControlPatch()))) {
-        Log("Bike pitch experiment skipped: CBike::ProcessControl entry does "
+        Log("Bike takeoff pitch fix skipped: CBike::ProcessControl entry does "
             "not match GTA SA 1.0 US.");
         return false;
     }
@@ -206,7 +270,7 @@ bool InstallBikePitchExperiment() {
     std::snprintf(installed, sizeof(installed),
                   "Installed experimental %.0f%% correction of positive bike "
                   "pitch while climbing off a ramp above 30 FPS.",
-                  g_bikePitchExperimentStrength * 100.0f);
+                  g_bikeTakeoffPitchStrength * 100.0f);
     patches.Commit();
     Log(installed);
     return true;

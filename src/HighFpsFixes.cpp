@@ -2,13 +2,12 @@
 // rather than to game time: swimming, vehicle physics, camera timers, HUD
 // counters, particle emission and more were tuned at 30 FPS and drift above
 // it. Each fix patches one of those sites so it reads the real timestep,
-// verifies the expected bytes first, and has its own switch in
-// HighFpsFixes.ini. Behaviour at 30 FPS is unchanged.
+// verifies the expected bytes first, and uses settings from
+// the basic and advanced sections of HighFpsFixes.ini.
 //
 // The fixes live in one directory per area, with their patch sites in
-// game\sites. This file pins the module, installs every fix from a thread off
-// the loader lock in the order of the INI sections, and restores everything
-// on unload.
+// game\sites. This file pins the module, queues installation for the first safe
+// game frame and preserves a stable installation order.
 
 #include "audio/ambience.h"
 #include "audio/engine_revs.h"
@@ -21,6 +20,7 @@
 #include "camera/drunk_camera.h"
 #include "camera/follow_camera.h"
 #include "camera/stunt_jump_camera.h"
+#include "core/timestep.h"
 #include "core/config.h"
 #include "core/conflicts.h"
 #include "core/fixes.h"
@@ -103,129 +103,137 @@ constexpr FixSpec kCameraFixes[] = {
      camera::InstallAimCameraShakeFix},
     {"camera", "followCameraRate", "Follow camera rate fix",
      camera::InstallFollowCameraRateFix},
-    {"camera", "idleCameraTimer", "Idle camera timer fix",
+    {"timers", "idleCameraTimer", "Idle camera timer fix",
      timers::InstallIdleCameraTimerFix},
     {"camera", "drunkCameraShake", "Drunk camera shake fix",
      camera::InstallDrunkCameraShakeFix},
 };
 
 constexpr FixSpec kPlayerFixes[] = {
-    {"player", "aimingRifleWalk", "Aiming rifle walk fix",
+    {"player", "rifleAimWalking", "Aiming rifle walk fix",
      player::InstallAimingRifleWalkFix},
-    {"player", "swimmingMovement", "Swimming movement fix",
+    {"water", "swimmingMovement", "Swimming movement fix",
      player::InstallSwimmingMovementFix},
-    {"player", "swimPitchRate", "Swim pitch rate fix",
+    {"physics", "swimPitchRate", "Swim pitch rate fix",
      player::InstallSwimPitchRateFix},
-    {"player", "pedPushVehicle", "Ped push vehicle fix",
+    {"player", "vehiclePushing", "Ped push vehicle fix",
      player::InstallPedPushVehicleFix},
     {"player", "bloodyFootprints", "Bloody footprints fix",
      player::InstallBloodyFootprintsFix},
-    {"player", "drowningDamage", "Drowning damage fix",
+    {"water", "drowningDamage", "Drowning damage fix",
      player::InstallDrowningDamageFix},
     {"player", "drunkSteerDelay", "Drunk steering delay fix",
      player::InstallDrunkSteerDelayFix},
-    {"player", "parachuteFlight", "Parachute flight fix",
+    {"physics", "parachuteFlight", "Parachute flight fix",
      scripts::InstallParachuteFlightFix},
     {"player", "jetPackFlame", "Jetpack flame ramp fix",
      player::InstallJetPackFxRampFix},
-    {"player", "fatCounter", "Fat counter fix", player::InstallFatCounterFix},
-    {"player", "waterBuoyancy", "Water buoyancy fix",
+    {"player", "bodyStats", "Fat counter fix", player::InstallFatCounterFix},
+    {"water", "waterBuoyancy", "Water buoyancy fix",
      player::InstallWaterBuoyancyFix},
     {"player", "climbSpeed", "Climb speed fix", player::InstallClimbSpeedFix},
-    {"player", "objectPickUp", "Object pickup fix",
+    {"player", "objectPickup", "Object pickup fix",
      player::InstallObjectPickUpFix},
     {"player", "skillProgress", "Skill progress fix",
      timers::InstallSkillProgressFix},
     {"player", "stuntCounters", "Stunt counter fix",
      timers::InstallStuntCountersFix},
-    {"player", "taskTimers", "Ped task timer fix",
+    {"timers", "taskTimers", "Ped task timer fix",
      timers::InstallTaskTimersFix},
 };
 
 constexpr FixSpec kVehicleBodyFixes[] = {
-    {"vehicles", "restThreshold", "Vehicle rest threshold fix",
+    {"stability", "vehicleRestDetection", "Vehicle rest threshold fix",
      vehicles::InstallVehicleRestThresholdFix},
-    {"vehicles", "bikeLeanTarget", "Bike lean target fix",
+    {"stability", "bikeIdleBalance", "Bike lean target fix",
      bikes::InstallBikeLeanTargetFix},
-    {"vehicles", "bikePitchExperiment", "Bike pitch experiment",
-     bikes::InstallBikePitchExperiment},
-    {"vehicles", "physicsSleepRate", "Physics sleep rate fix",
+    {"stability", "bikeTakeoffPitch", "Bike takeoff pitch fix",
+     bikes::InstallBikeTakeoffPitch},
+    {"stability", "vehiclePhysicsSleep", "Physics sleep rate fix",
      vehicles::InstallPhysicsSleepRateFix},
-    {"vehicles", "wheelFriction", "Wheel friction fix",
+    {"physics", "wheelFriction", "Wheel friction fix",
      vehicles::InstallWheelFrictionFix},
 };
 
 constexpr FixSpec kHandlingFixes[] = {
-    {"vehicles", "turnAirResistance", "Turn air resistance fix",
+    {"physics", "groundRotation", "Turn air resistance fix",
      handling::InstallTurnAirResistanceFix},
-    {"vehicles", "aircraftTurnResistance", "Aircraft turn resistance fix",
+    {"physics", "airborneRotation", "Airborne rotation fix",
+     handling::InstallAirborneRotationFix},
+    {"physics", "aircraftTurnResistance", "Aircraft turn resistance fix",
      handling::InstallAircraftTurnResistanceFix},
-    {"vehicles", "steerInputRate", "Steer input rate fix",
-     handling::InstallSteerInputRateFix},
-    {"vehicles", "gearChangeInertia", "Gear change inertia fix",
+    {"physics", "carSteering", "Steer input rate fix",
+     handling::InstallCarSteeringFix},
+    {"physics", "bikeSteering", "Bike steering fix", handling::InstallBikeSteeringFix},
+    {"physics", "planeSteering", "Plane steering fix", handling::InstallPlaneSteeringFix},
+    {"physics", "gearShiftInertia", "Gear change inertia fix",
      handling::InstallGearChangeInertiaFix},
-    {"vehicles", "gearChangeKick", "Gear change kick fix",
+    {"vehicleSystems", "gearShiftKick", "Gear change kick fix",
      handling::InstallGearChangeKickFix},
-    {"vehicles", "suspensionDampingLimit", "Suspension damping limit fix",
+    {"physics", "suspensionDamping", "Suspension damping limit fix",
      handling::InstallSuspensionDampingLimitFix},
-    {"vehicles", "suspensionLoadLean", "Suspension load lean fix",
+    {"physics", "suspensionBodyLean", "Suspension load lean fix",
      handling::InstallSuspensionLoadLeanFix},
-    {"vehicles", "wheelSlipRate", "Wheel slip rate fix",
+    {"physics", "carWheelSlip", "Wheel slip rate fix",
      handling::InstallWheelSlipRateFix},
+    {"physics", "bikeHandbrakeSlip", "Bike handbrake slip fix",
+     handling::InstallBikeHandbrakeSlipFix},
 };
 
 constexpr FixSpec kVehicleFixes[] = {
-    {"vehicles", "abandonedBikePhysicsStep", "Abandoned bike physics step fix",
+    {"stability", "abandonedBikePhysics", "Abandoned bike physics step fix",
      bikes::InstallAbandonedBikePhysicsStepFix},
-    {"vehicles", "roofRocking", "Roof rocking", vehicles::InstallRoofRockingFix},
-    {"vehicles", "railWheelSpin", "Rail wheel spin fix",
+    {"stability", "roofRocking", "Roof rocking", vehicles::InstallRoofRockingFix},
+    {"wheels", "aiCarWheelSpin", "Rail wheel spin fix",
      vehicles::InstallRailWheelSpinFix},
-    {"vehicles", "burnout", "Burnout fix", vehicles::InstallBurnoutFix},
-    {"vehicles", "doorSwing", "Door swing fix", vehicles::InstallDoorSwingFix},
-    {"vehicles", "movingParts", "Moving parts fix",
+    {"physics", "burnout", "Burnout fix", vehicles::InstallBurnoutFix},
+    {"equipment", "doorSwing", "Door swing fix", vehicles::InstallDoorSwingFix},
+    {"equipment", "chassisSwingFix", "Chassis swing fix", vehicles::InstallChassisSwingFix},
+    {"equipment", "ladderSwing", "Fire truck ladder fix", vehicles::InstallLadderSwingFix},
+    {"equipment", "movingParts", "Moving parts fix",
      vehicles::InstallMovingPartsFix},
-    {"vehicles", "waterCannon", "Water cannon fix",
+    {"equipment", "waterCannon", "Water cannon fix",
      vehicles::InstallWaterCannonFix},
-    {"vehicles", "sirenTap", "Siren tap fix", vehicles::InstallSirenTapFix},
-    {"vehicles", "heliRotorSpeed", "Helicopter rotor fix",
+    {"equipment", "sirenTap", "Siren tap fix", vehicles::InstallSirenTapFix},
+    {"physics", "heliRotorSpeed", "Helicopter rotor fix",
      vehicles::InstallHeliRotorSpeedFix},
-    {"vehicles", "attachedEntitySpeed", "Attached entity speed fix",
+    {"stability", "attachedEntitySpeed", "Attached entity speed fix",
      vehicles::InstallAttachedEntitySpeedFix},
-    {"vehicles", "aiAircraftSteer", "AI aircraft steering fix",
+    {"vehicleSystems", "aiAircraftSteer", "AI aircraft steering fix",
      vehicles::InstallAiAircraftSteerFix},
-    {"vehicles", "upsideDownTimer", "Upside down car timer fix",
+    {"timers", "upsideDownTimer", "Upside down car timer fix",
      timers::InstallUpsideDownTimerFix},
-    {"vehicles", "vehicleTimers", "Vehicle timer fix",
+    {"timers", "vehicleTimers", "Vehicle timer fix",
      timers::InstallVehicleTimersFix},
-    {"vehicles", "burnTimers", "Vehicle burn timer fix",
+    {"timers", "burnTimers", "Vehicle burn timer fix",
      timers::InstallBurnTimersFix},
-    {"vehicles", "wheelSettle", "Wheel settle fix",
+    {"response", "wheelSettleMs", "Wheel settle fix",
      vehicles::InstallWheelSettleFix},
-    {"vehicles", "wheelSpin", "Free wheel spin fix",
+    {"physics", "wheelSpin", "Free wheel spin fix",
      vehicles::InstallWheelSpinFix},
-    {"vehicles", "boatEngineSpeed", "Boat engine speed fix",
+    {"response", "boatPropellerCoastMs", "Boat engine speed fix",
      vehicles::InstallBoatEngineSpeedFix},
-    {"vehicles", "bmxSprintLean", "BMX sprint lean fix",
+    {"physics", "bmxSprintLean", "BMX sprint lean fix",
      bikes::InstallBmxSprintLeanFix},
-    {"vehicles", "bmxLeanSettle", "BMX lean settle fix",
+    {"physics", "bmxLeanSettle", "BMX lean settle fix",
      bikes::InstallBmxLeanSettleFix},
-    {"vehicles", "bikeWheelSpin", "Bike wheel spin fix",
-     bikes::InstallBikeWheelSpinFix},
-    {"vehicles", "headBopping", "Head bopping fix",
+    {"wheels", "bikeFrontWheelSpin", "Bike front wheel spin", bikes::InstallBikeWheelSpinFix},
+    {"wheels", "bikeRearWheelSpeed", "Bike rear wheel speed", bikes::InstallBikeRearWheelFix},
+    {"player", "headBopping", "Head bopping fix",
      vehicles::InstallHeadBoppingFix},
-    {"vehicles", "jumpOutCarSpeed", "Jump out car speed fix",
+    {"vehicleSystems", "jumpOutCarSpeed", "Jump out car speed fix",
      vehicles::InstallJumpOutCarSpeedFix},
-    {"vehicles", "skimmerResistance", "Skimmer resistance fix",
+    {"physics", "skimmerResistance", "Skimmer resistance fix",
      vehicles::InstallSkimmerResistanceFix},
-    {"vehicles", "vehicleSinking", "Vehicle sinking fix",
+    {"vehicleSystems", "vehicleSinking", "Vehicle sinking fix",
      vehicles::InstallVehicleSinkingFix},
-    {"vehicles", "damagedPlaneControl", "Damaged plane control fix",
+    {"vehicleSystems", "damagedPlaneControl", "Damaged plane control fix",
      vehicles::InstallDamagedPlaneControlFix},
-    {"vehicles", "hydraulicStance", "Hydraulic stance fix",
+    {"equipment", "hydraulicStance", "Hydraulic stance fix",
      vehicles::InstallHydraulicStanceFix},
-    {"vehicles", "boatWaves", "Boat wave fix", vehicles::InstallBoatWavesFix},
-    {"vehicles", "swatRopes", "SWAT rope fix", vehicles::InstallSwatRopesFix},
-    {"vehicles", "boatHandling", "Boat handling fix", vehicles::InstallBoatHandlingFix},
+    {"stability", "boatWaves", "Boat wave fix", vehicles::InstallBoatWavesFix},
+    {"equipment", "swatRopes", "SWAT rope fix", vehicles::InstallSwatRopesFix},
+    {"physics", "boatHandling", "Boat handling fix", vehicles::InstallBoatHandlingFix},
 };
 
 constexpr FixSpec kWeaponFixes[] = {
@@ -238,35 +246,35 @@ constexpr FixSpec kWeaponFixes[] = {
     {"weapons", "chainsawStrikeRate", "Chainsaw strike rate fix",
      weapons::InstallChainsawStrikeRateFix},
     {"weapons", "tearGas", "Tear gas fix", weapons::InstallTearGasFix},
-    {"weapons", "gunFlash", "Gun flash fix", weapons::InstallGunFlashFix},
-    {"particles", "emissionRate", "Particle emission rate fix",
+    {"weapons", "muzzleFlash", "Gun flash fix", weapons::InstallGunFlashFix},
+    {"effects", "emissionRate", "Particle emission rate fix",
      world::InstallParticleEmissionRateFix},
 };
 
 constexpr FixSpec kAudioFixes[] = {
-    {"audio", "engineRevs", "Engine revs fix", audio::InstallEngineRevsFix},
+    {"response", "engineRevsMs", "Engine revs fix", audio::InstallEngineRevsFix},
     {"audio", "ambientSounds", "Ambient sounds fix", audio::InstallAmbientSoundsFix},
 };
 
 constexpr FixSpec kWorldFixes[] = {
-    {"world", "gangWarTimer", "Gang war timer fix",
+    {"timers", "gangWarTimer", "Gang war timer fix",
      timers::InstallGangWarTimerFix},
-    {"world", "missionTimers", "Mission timer fix",
+    {"timers", "missionTimers", "Mission timer fix",
      timers::InstallMissionTimersFix},
     {"world", "fireSpread", "Fire spread fix", world::InstallFireSpreadFix},
-    {"world", "scriptObjectSlide", "Script object slide fix",
+    {"missions", "scriptObjectSlide", "Script object slide fix",
      scripts::InstallScriptObjectSlideFix},
-    {"world", "scriptObjectRotate", "Script object rotate fix",
+    {"missions", "scriptObjectRotate", "Script object rotate fix",
      scripts::InstallScriptRotateObjectFix},
     {"world", "sampObjectRotation", "SA-MP moving object rotation fix",
      world::InstallSampObjectRotationFix},
-    {"world", "fallingGlass", "Falling glass fix",
+    {"effects", "fallingGlass", "Falling glass fix",
      world::InstallFallingGlassFix},
-    {"world", "breakableObjectLifetime", "Breakable object lifetime fix",
+    {"effects", "breakableObjectLifetime", "Breakable object lifetime fix",
      world::InstallBreakableObjectLifetimeFix},
-    {"world", "burglaryNoise", "Burglary noise fix",
+    {"missions", "burglaryNoise", "Burglary noise fix",
      scripts::InstallBurglaryNoiseFix},
-    {"world", "missionScripts", "Mission script fix",
+    {"missions", "missionScripts", "Mission script fix",
      scripts::InstallMissionScriptsFix},
     {"world", "copCarExit", "Cop car exit fix", world::InstallCopCarExitFix},
     {"world", "explosions", "Explosion fix", world::InstallExplosionsFix},
@@ -274,8 +282,8 @@ constexpr FixSpec kWorldFixes[] = {
     {"world", "birdSpawns", "Bird spawn checks", world::InstallBirdSpawnFix},
     {"world", "groupCalls", "Group calls", world::InstallGroupCallFix},
     {"world", "policeChecks", "Police checks", world::InstallPoliceCheckFix},
-    {"world", "pickupTimers", "Pickup timers", world::InstallPickupTimerFix},
-    {"menu", "mapZoomWheel", "Map zoom wheel fix", hud::InstallMapZoomWheelFix},
+    {"timers", "pickupTimers", "Pickup timers", world::InstallPickupTimerFix},
+    {"interface", "mapWheelZoom", "Map zoom wheel fix", hud::InstallMapZoomWheelFix},
 };
 
 // One switch over four mechanisms: the flash clock, the money counter step,
@@ -283,7 +291,7 @@ constexpr FixSpec kWorldFixes[] = {
 // separate patches but one symptom to a player, so they are configured
 // together.
 void InstallHudFixes() {
-    if (!ReadSetting("hud", "hudTiming", true)) {
+    if (!ReadSetting("interface", "hudTiming", true)) {
         CountDisabled(4, "HUD timing fixes disabled by configuration.");
         return;
     }
@@ -307,34 +315,13 @@ void InstallConflictingHookGuard() {
         Log("Conflicting hook guard disabled by configuration.");
         return;
     }
-    if (InstallFrameHook("Conflicting hook guard")) {
-        AddFrameCallback(&GuardInstalledSites);
+    if (InstallFrameHook("Conflicting hook guard") && AddFrameCallback(&GuardInstalledSites)) {
         Log("Installed the conflicting hook guard.");
     }
 }
 
-DWORD WINAPI Initialize(void*) {
-    SetConfigPath(ModulePathWithExtension(".ini"));
-    // Read before anything can log: `log=0` writes no file at all, whatever
-    // goes wrong afterwards.
-    if (ReadSetting("general", "log", false)) {
-        OpenLog(ModulePathWithExtension(".log"));
-    }
-    PrepareConfig();
-
-    const GameProfile* profile = DetectGameProfile();
-    if (!profile) {
-        Log("Initialization skipped: this is not a GTA SA 1.0 US executable.");
-        return 0;
-    }
-    InitializeConflictGuard(
-        ReadSetting("general", "overrideConflictingHooks", true));
-    ReadClassicHandling();
-    std::string profileMessage("Detected executable profile: ");
-    profileMessage += profile->name;
-    profileMessage += ".";
-    Log(profileMessage.c_str());
-
+void InstallOnGameThread() {
+    ResetFrameTicks();
     InstallFixes(kCameraFixes);
     InstallFixes(kPlayerFixes);
     InstallFixes(kVehicleBodyFixes);
@@ -350,6 +337,32 @@ DWORD WINAPI Initialize(void*) {
     ReportConfigWarnings();
     LogInstallSummary();
     MarkFixesInstalled();
+}
+
+DWORD WINAPI Initialize(void*) {
+    PrepareConfig(ModulePathWithExtension(L".ini"), ModulePathWithExtension(L".log"));
+    if (!ReadSetting("general", "enabled", true)) {
+        Log("All patches disabled by general.enabled.");
+        ReportConfigWarnings();
+        return 0;
+    }
+
+    const GameProfile* profile = DetectGameProfile();
+    if (!profile) {
+        Log("Initialization skipped: this is not a GTA SA 1.0 US executable.");
+        return 0;
+    }
+    InitializeConflictGuard(
+        ReadSetting("compatibility", "overrideConflictingHooks", true));
+    ConfigurePhysicsRates();
+    std::string profileMessage("Detected executable profile: ");
+    profileMessage += profile->name;
+    profileMessage += ".";
+    Log(profileMessage.c_str());
+
+    if (!ScheduleInstallation(&InstallOnGameThread)) {
+        Log("Cannot schedule game-thread installation. No gameplay patches installed.");
+    }
     return 0;
 }
 
@@ -358,7 +371,6 @@ void Shutdown() {
         return;
     }
     bikes::DisableAbandonedBikePhysicsStep();
-    vehicles::RestoreDoorSwinging();
     camera::RemoveAimCameraHooks();
     RestoreAllPatches();
     UninitializeMinHook();

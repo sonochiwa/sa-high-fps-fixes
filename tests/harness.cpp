@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <cmath>
 #include <vector>
 
 namespace harness {
@@ -278,6 +279,11 @@ bool Hook(uintptr_t address, void* detour, GameFn* original) {
 
 void Record(const char* scenario, const char* metric, double value) {
     if (g_results) {
+        if (!std::isfinite(value)) {
+            std::fprintf(g_results, "# invalid %s %s\n%s run_failed 1\n", scenario, metric, scenario);
+            std::fflush(g_results);
+            return;
+        }
         std::fprintf(g_results, "%s %s %.6f\n", scenario, metric, value);
         std::fflush(g_results);
     }

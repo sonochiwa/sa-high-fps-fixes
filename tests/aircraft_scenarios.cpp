@@ -1,5 +1,7 @@
 #include "scenario_tools.h"
 
+#include "game/addresses.h"
+
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -122,6 +124,7 @@ bool Step(const Frame& frame) {
         g_inputFrames = 0;
     } else if (At(frame, 2.0f)) {
         Record(g_name, "roll_deg_during_input", g_rolled);
+        Record(g_name, "speed_kmh_at_2s", Speed(g_vehicle) * 180.0f);
         Record(g_name, g_rudder ? "rudder_input_average" : "roll_input_average",
                g_inputSum / static_cast<float>(g_inputFrames));
         g_rolled = 0.0f;
@@ -194,6 +197,55 @@ bool Step(const Frame& frame) {
     return false;
 }
 }  // namespace airstrip_light
+
+// Measure the whole water drag calculation with the same pose, forward
+// speed and immersion on every trial. A free-floating plane starts with
+// invalid coordinates in this headless harness, even in the stock game.
+namespace skimmer {
+bool Start() {
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    auto* plane = game::SpawnVehicle(460);
+    if (!plane) {
+        Record("skimmer_water", "run_failed", 1.0);
+        return true;
+    }
+    const auto id = *Field<const uint8_t*>(plane, game::kVehicleHandlingData);
+    using GetBoat = void*(__thiscall*)(void*, uint8_t);
+    auto* handling = reinterpret_cast<GetBoat>(game::kGetBoatPointer)(
+        reinterpret_cast<void*>(game::kHandlingManager), id);
+    if (!handling) {
+        Record("skimmer_water", "run_failed", 1.0);
+        return true;
+    }
+    FaceLevel(plane, 0.0f, 1.0f);
+    auto& dt = At<float>(hff::kTimerTimeStep);
+    const auto saved = dt;
+    using Drag = void(__thiscall*)(void*, void*, float);
+    const auto sample = [&](float depth, int fps) {
+        dt = 50.0f / fps;
+        Field<Vector>(plane, game::kPhysicalTurnSpeed) = {};
+        auto& move = Field<Vector>(plane, game::kPhysicalMoveSpeed);
+        move = {0.0f, 0.25f, 0.0f};
+        reinterpret_cast<Drag>(game::kApplyBoatWaterResistance)(plane, handling, depth);
+        // Remove the game's own time exponent to recover the drag term.
+        return std::pow(0.25 / move.y, 2.0 / dt);
+    };
+    const double baseline = sample(0.0f, 30);
+    const double original = sample(0.1f, 30) - baseline;
+    const double observed = sample(0.1f, frame.fps) - baseline;
+    dt = saved;
+    const double rate = frame.fps * observed / original;
+    if (!std::isfinite(rate) || rate <= 0.0) {
+        Record("skimmer_water", "run_failed", 1.0);
+    } else {
+        Record("skimmer_water", "drag_reference", rate);
+    }
+    return true;
+}
+}  // namespace skimmer
 
 // A helicopter on the apron with its engine started: how fast its rotor turns
 // one and three seconds later.
@@ -284,6 +336,7 @@ const harness::Scenario kList[] = {
     {"plane_damaged", plane::StartDamaged, plane::Step, plane::Input},
     {"plane_rudder", plane::StartRudder, plane::Step, plane::Input},
     {"airstrip_light", airstrip_light::Start, airstrip_light::Step, nullptr},
+    {"skimmer_water", skimmer::Start, skimmer::Step, nullptr},
     {"heli", heli::Start, heli::Step, nullptr},
     {"ai_heli_follow", ai_heli_follow::Start, ai_heli_follow::Step, nullptr},
 };

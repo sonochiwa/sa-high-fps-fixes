@@ -8,7 +8,7 @@ namespace hff::framerate {
 void InstallFrameLimit();
 // Whether `fpsLimit` holds the frame limiter gate open for good.
 bool FrameLimitHoldsGate();
-void WriteFrameLimit(uint8_t value);
-uint8_t ReadFrameLimit();
+bool WriteFrameLimit(int value);
+int ReadFrameLimit();
 
 } // namespace hff::framerate

@@ -6,6 +6,13 @@
 
 namespace hff {
 
+// CBike::ProcessControl raises the pitch damping base to the timestep.
+// The base depends on the square of the current pitch speed.
+constexpr uintptr_t kBikePitchStep = 0x006B95E7;
+constexpr std::array<uint8_t, 6> kExpectedBikePitchStep{
+    0xD9, 0x05, 0x5C, 0xCB, 0xB7, 0x00
+};
+
 // CBike::ProcessControl zeros all motion below 0.005 on each axis.
 // In free fall gravity adds only 0.008 * timestep to vertical speed.
 constexpr uintptr_t kBikeVerticalRest = 0x006BC129;

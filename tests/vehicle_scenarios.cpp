@@ -179,13 +179,23 @@ namespace cornering {
 constexpr int32_t kModel = 400;
 uint8_t* g_vehicle = nullptr;
 float g_heading = 0.0f;
+bool g_gentle = false;
 
-bool Start() {
+bool Start(bool gentle) {
+    g_gentle = gentle;
     g_vehicle = game::SpawnVehicle(kModel);
     if (!g_vehicle) {
         return false;
     }
     game::PutPlayerIn(g_vehicle);
+    // The cheat spawns relative to the camera. A slightly different heading
+    // can put the car into scenery by the end of the turn. Start on the
+    // same flat patch and face down the runway for every rate.
+    Vector start{1690.0f, -2550.0f, 0.0f};
+    start.z = game::GroundZ(start.x, start.y) + 1.0f;
+    game::Teleport(g_vehicle, start);
+    FaceLevel(g_vehicle, 1.0f, 0.0f);
+    Field<Vector>(g_vehicle, game::kPhysicalTurnSpeed) = {};
     Launch(g_vehicle, 60.0f);
     return true;
 }
@@ -193,16 +203,20 @@ bool Start() {
 void Input(const Frame& frame, uint8_t* pad) {
     Press(pad, game::kPadButtonCross);
     if (Elapsed(frame) > 0.5f) {
-        Field<int16_t>(pad, game::kPadLeftStickX) = 128;
+        Field<int16_t>(pad, game::kPadLeftStickX) = g_gentle ? 76 : 128;
     }
 }
 
 bool Step(const Frame& frame) {
+    const char* name = g_gentle ? "cornering_gentle" : "cornering";
     if (At(frame, 0.5f)) {
         g_heading = Heading(g_vehicle);
+    } else if (At(frame, 1.0f)) {
+        Record(name, "early_heading_deg", AngleDelta(Heading(g_vehicle), g_heading));
+        Record(name, "early_speed_kmh", Speed(g_vehicle) * 50.0f * 3.6f);
     } else if (At(frame, 2.0f)) {
-        Record("cornering", "heading_change_deg", AngleDelta(Heading(g_vehicle), g_heading));
-        Record("cornering", "speed_kmh", Speed(g_vehicle) * 50.0f * 3.6f);
+        Record(name, "heading_change_deg", AngleDelta(Heading(g_vehicle), g_heading));
+        Record(name, "speed_kmh", Speed(g_vehicle) * 50.0f * 3.6f);
         return true;
     }
     return false;
@@ -444,7 +458,8 @@ const harness::Scenario kList[] = {
     {"firetruck", firetruck::Start, firetruck::Step, firetruck::Input},
     {"parking", parking::Start, parking::Step, nullptr},
     {"braking", braking::Start, braking::Step, braking::Input},
-    {"cornering", cornering::Start, cornering::Step, cornering::Input},
+    {"cornering", [] { return cornering::Start(false); }, cornering::Step, cornering::Input},
+    {"cornering_gentle", [] { return cornering::Start(true); }, cornering::Step, cornering::Input},
     {"sinking", sinking::Start, sinking::Step, nullptr},
     {"boat", boat::Start, boat::Step, boat::Input},
     {"boat_coast", boat::StartCoast, boat::Step, nullptr},

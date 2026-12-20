@@ -1,5 +1,8 @@
 #include "scenario_tools.h"
 
+#include "game/addresses.h"
+#include "game/sites/wheels.h"
+
 #include <cmath>
 #include <iterator>
 
@@ -39,6 +42,38 @@ void MeasureRoll() {
     const float roll = Roll(g_vehicle);
     g_degrees += AngleDelta(g_previous, roll);
     g_previous = roll;
+}
+
+// Let contact timers expire, seed both front wheels with equal spin and
+// measure their coast before landing on the flat runway.
+bool StartLanding() {
+    if (!StartRoll(false)) {
+        return false;
+    }
+    Vector position{1690.0f, -2550.0f, 0.0f};
+    position.z = game::GroundZ(position.x, position.y) + 6.0f;
+    game::Teleport(g_vehicle, position);
+    Field<Vector>(g_vehicle, game::kPhysicalTurnSpeed) = {};
+    Field<Vector>(g_vehicle, game::kPhysicalMoveSpeed) = {0.0f, 0.2f, 0.0f};
+    return true;
+}
+
+bool WheelLanding(const Frame& frame) {
+    auto* speeds = &Field<float>(g_vehicle, hff::kCarWheelSpeeds);
+    if (At(frame, 0.2f)) {
+        speeds[0] = speeds[2] = -1.0f;
+    }
+    if (At(frame, 0.4f)) {
+        Record("wheel_landing", "left", -speeds[0]);
+        Record("wheel_landing", "right", -speeds[2]);
+    }
+    if (!At(frame, 2.0f)) {
+        return false;
+    }
+    Record("wheel_landing", "contact", Field<uint8_t>(g_vehicle, hff::kAutomobileContactWheels));
+    Record("wheel_landing", "speed_kmh", Speed(g_vehicle) * 180.0f);
+    Record("wheel_landing", "upright", game::MatrixRow(g_vehicle, game::kMatrixUp).z);
+    return true;
 }
 
 // Isolate the spin after takeoff from the approach and landing.
@@ -167,7 +202,61 @@ bool Step(const Frame& frame) {
 }
 }  // namespace rocking
 
+// Invoke the game's damping routine directly, changing the contact count and
+// timestep between calls. No world update runs while the fields are borrowed.
+// The measured exponent per second is the effective reference FPS.
+namespace profile {
+bool Start() {
+    g_vehicle = game::SpawnVehicle(kModel);
+    return g_vehicle != nullptr;
+}
+
+void Sample(const char* label, int type, int wheels, int fps) {
+    auto& kind = Field<int32_t>(g_vehicle, hff::kVehicleSubClass);
+    auto& contact = Field<uint8_t>(g_vehicle, type == hff::kVehicleSubClassBike
+        ? hff::kBikeContactWheels : hff::kAutomobileContactWheels);
+    auto& step = At<float>(hff::kTimerTimeStep);
+    auto& move = Field<Vector>(g_vehicle, game::kPhysicalMoveSpeed);
+    auto& turn = Field<Vector>(g_vehicle, game::kPhysicalTurnSpeed);
+    const auto oldKind = kind;
+    const auto oldContact = contact;
+    const auto oldStep = step;
+    const auto oldTurn = turn;
+    const auto oldMove = move;
+    kind = type;
+    contact = static_cast<uint8_t>(wheels);
+    step = 50.0f / fps;
+    turn = {0.0f, 0.0f, 1.0f};
+    reinterpret_cast<void(__thiscall*)(void*)>(game::kApplyAirResistance)(g_vehicle);
+    const double measured = std::log(static_cast<double>(turn.z)) / std::log(0.99) * fps;
+    kind = oldKind;
+    contact = oldContact;
+    step = oldStep;
+    turn = oldTurn;
+    move = oldMove;
+    Record("rotation_profile", label, measured);
+}
+
+bool Step(const Frame&) {
+    Sample("high_rate", hff::kVehicleSubClassAutomobile, 4, 2000);
+    Sample("road", hff::kVehicleSubClassAutomobile, 4, 144);
+    Sample("one_axle", hff::kVehicleSubClassAutomobile, 2, 60);
+    Sample("after_drop", hff::kVehicleSubClassAutomobile, 2, 144);
+    Sample("takeoff", hff::kVehicleSubClassAutomobile, 0, 300);
+    Sample("landing", hff::kVehicleSubClassAutomobile, 1, 300);
+    Sample("wheelie", hff::kVehicleSubClassBike, 1, 300);
+    Sample("bike_jump", hff::kVehicleSubClassBike, 0, 300);
+    Sample("trailer", hff::kVehicleSubClassTrailer, 2, 300);
+    Sample("trailer_air", hff::kVehicleSubClassTrailer, 0, 300);
+    Sample("plane", hff::kVehicleSubClassPlane, 0, 300);
+    Sample("boat", hff::kVehicleSubClassBoat, 0, 300);
+    return true;
+}
+}  // namespace profile
+
 const harness::Scenario kList[] = {
+    {"rotation_profile", profile::Start, profile::Step, nullptr},
+    {"wheel_landing", StartLanding, WheelLanding, nullptr},
     {"roof_rocking", rocking::Start, rocking::Step, rocking::Input},
     {"nrg", [] { return StartFlight(522, "nrg"); }, Flight, nullptr},
     {"bmx", [] { return StartFlight(481, "bmx"); }, Flight, nullptr},

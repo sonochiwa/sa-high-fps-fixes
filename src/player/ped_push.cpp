@@ -53,9 +53,14 @@ bool ShouldApplyOriginalRatePedPush() {
     }
     const uint32_t frame = *reinterpret_cast<const uint32_t*>(kFrameCounter);
     if (frame != g_pedPushLastFrame) {
-        g_pedPushLastFrame = frame;
         const float ratio = FrameRatio();
-        g_pedPushCarry += ratio;
+        // A fresh impact acts immediately. Contact can break for a few
+        // frames while the ped runs against the car. Count that time too,
+        // but never bank impulses across separate impacts.
+        const uint32_t elapsed = frame - g_pedPushLastFrame;
+        g_pedPushCarry = g_pedPushLastFrame == 0 || elapsed * ratio >= 1.0f
+            ? 1.0f : g_pedPushCarry + elapsed * ratio;
+        g_pedPushLastFrame = frame;
         if (g_pedPushCarry >= 1.0f) {
             g_pedPushCarry -= std::floor(g_pedPushCarry);
             g_pedPushOriginalRateFrame = true;

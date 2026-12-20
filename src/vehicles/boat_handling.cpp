@@ -17,7 +17,9 @@ namespace {
 SitePatch g_planingLiftPatch{};
 SitePatch g_pitchSettlePatch{};
 
-// Multiplies the lift on the x87 stack by max(timeStep, 30 FPS timeStep). The
+float g_boatStep{};
+
+// Multiplies the lift on the x87 stack by max(timeStep, reference timeStep). The
 // three components of the move speed sit below it, so the stack holds six at
 // most. The flags of the model check made just before are read after the
 // return, so they are kept.
@@ -25,7 +27,7 @@ __declspec(naked) void BoatPlaningLiftThunk() {
     __asm {
         pushfd
         fld dword ptr ds:[0x00B7CB5C]
-        fld g_originalTimeStepValue
+        fld g_boatStep
         fcomi st, st(1)
         fcmovb st, st(1)
         fstp st(1)
@@ -40,7 +42,7 @@ __declspec(naked) void BoatPlaningLiftThunk() {
 float __cdecl BoatPitchSettle(float pitchSquare1000, float turnResX) {
     const float keep = 1.0f / (pitchSquare1000 + 1.0f);
     __try {
-        const float ratio = TimeStepRatio();
+        const float ratio = ReferenceRatio(Mechanic::boatHandling);
         if (std::isfinite(ratio) && ratio > 0.0f && ratio < 1.0f
             && std::isfinite(keep) && keep > 0.0f) {
             return turnResX * std::pow(keep, ratio);
@@ -77,8 +79,9 @@ __declspec(naked) void BoatPitchSettleThunk() {
 // A boat under way is held back by three things that act once a frame: the
 // planing lift and the pitch settling here, and the `0.99` turn damping of
 // `CPhysical::ApplyAirResistance`, which this fix extends to boats. All
-// three together give a boat its 30 FPS speed and turn.
+// three together give a boat its reference speed and turn.
 bool InstallBoatHandlingFix() {
+    g_boatStep = ReferenceStep(Mechanic::boatHandling);
     PatchSet patches("Boat handling fix");
     if (!patches.Track(InstallJump(g_planingLiftPatch, kBoatPlaningLift,
                                    &BoatPlaningLiftThunk, kExpectedBoatPlaningLift),

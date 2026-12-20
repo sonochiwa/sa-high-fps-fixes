@@ -22,27 +22,28 @@ SitePatch g_planeRudderSteerInputPatch{};
 // The fraction of the remaining steering error closed this frame. The game
 // closes `k * timeStep` of it in one linear step; the exponential form keeps
 // the same fraction per second at every frame rate and equals the stock step
-// exactly at 30 FPS. Falls back to the stock step when the constant has been
+// exactly at the reference rate. Falls back to the stock step when the constant has been
 // retuned outside the range where the exponential is defined.
-float SteerInputGain(float k) {
-    const float ratio = TimeStepRatio();
-    const float base = 1.0f - k * kOriginalTimeStep;
-    if (!(base > 0.0f) || base >= 1.0f) {
-        return k * kOriginalTimeStep * ratio;
+float SteerInputGain(float k, Mechanic mechanic) {
+    const float ref = ReferenceStep(mechanic);
+    const float step = ReadGameFloat(kTimerTimeStep, ref);
+    const float base = 1.0f - k * ref;
+    if (!(step > 0.0f && step < ref) || !(base > 0.0f && base < 1.0f)) {
+        return k * step;
     }
-    return 1.0f - std::pow(base, ratio);
+    return 1.0f - std::pow(base, step / ref);
 }
 
 float __cdecl GetCarSteerInputGain() {
-    return SteerInputGain(ReadGameFloat(kCarSteerInputConstant, 0.2f));
+    return SteerInputGain(ReadGameFloat(kCarSteerInputConstant, 0.2f), Mechanic::carSteering);
 }
 
 float __cdecl GetBikeSteerInputGain() {
-    return SteerInputGain(ReadGameFloat(kBikeSteerInputConstant, 0.2f));
+    return SteerInputGain(ReadGameFloat(kBikeSteerInputConstant, 0.2f), Mechanic::bikeSteering);
 }
 
 float __cdecl GetPlaneSteerInputGain() {
-    return SteerInputGain(ReadGameFloat(kPlaneSteerInputConstant, 0.2f));
+    return SteerInputGain(ReadGameFloat(kPlaneSteerInputConstant, 0.2f), Mechanic::planeSteering);
 }
 
 // Native rudder branches have already multiplied by the timestep before
@@ -183,7 +184,9 @@ __declspec(naked) void PlaneSteerInput3Thunk() {
 
 // The plane's own transaction: a mod that changed its controls leaves planes
 // with the stock step without taking the fix from cars and bikes.
-void InstallPlaneSteerInputRate() {
+} // namespace
+
+bool InstallPlaneSteeringFix() {
     PatchSet patches("Plane steer input rate fix");
     const std::array<const void*, 3> thunks{
         &PlaneSteerInput0Thunk, &PlaneSteerInput1Thunk, &PlaneSteerInput2Thunk,
@@ -195,21 +198,28 @@ void InstallPlaneSteerInputRate() {
                        g_planeRudderSteerInputPatch)) {
         Log("Steer input rate fix: CPlane::ProcessControlInputs bytes do not "
             "match GTA SA 1.0 US; planes keep the stock step.");
-        return;
+        return false;
     }
     patches.Commit();
+    return true;
 }
-} // namespace
+
+float PlaneSteeringStep() {
+    return g_planeSteerInputPatches[0].installed
+        ? ReferenceStep(Mechanic::planeSteering) : kOriginalTimeStep;
+}
 
 float PlaneSteerShare() {
     const float k = ReadGameFloat(kPlaneSteerInputConstant, 0.2f);
     if (g_planeSteerInputPatches[0].installed) {
-        return SteerInputGain(k);
+        return SteerInputGain(k, Mechanic::planeSteering);
     }
     return k * *reinterpret_cast<const float*>(kTimerTimeStep);
 }
 
-bool InstallSteerInputRateFix() {
+namespace {
+
+bool InstallSteering(size_t first) {
     PatchSet patches("Steer input rate fix");
     struct Site {
         SitePatch* patch;
@@ -228,7 +238,8 @@ bool InstallSteerInputRateFix() {
         {&g_steerInputPatches[3], kBikeSteerInputB, &BikeSteerInputBThunk,
          kExpectedBikeSteerInput.data(), kExpectedBikeSteerInput.size()},
     };
-    for (const Site& site : sites) {
+    for (size_t i = first; i < first + 2; ++i) {
+        const Site& site = sites[i];
         if (!patches.Track(InstallBranch(*site.patch, site.address, site.thunk,
                                          site.expected, site.size, 0xE9),
                            *site.patch)) {
@@ -238,9 +249,17 @@ bool InstallSteerInputRateFix() {
         }
     }
     patches.Commit();
-    InstallPlaneSteerInputRate();
-    Log("Installed an exponential car, bike and plane steering input step.");
     return true;
+}
+
+} // namespace
+
+bool InstallCarSteeringFix() {
+    return InstallSteering(0);
+}
+
+bool InstallBikeSteeringFix() {
+    return InstallSteering(2);
 }
 
 } // namespace hff::handling

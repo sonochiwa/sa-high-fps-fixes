@@ -1,5 +1,6 @@
 #include "handling/turn_air_resistance.h"
 
+#include "bikes/takeoff_pitch.h"
 #include "core/config.h"
 #include "core/log.h"
 #include "core/memory.h"
@@ -23,14 +24,17 @@ namespace {
 enum class TurnDamping : uint8_t {
     stock,
     groundVehicle,
+    airborne,
     aircraft,
     boat,
 };
 
 SitePatch g_turnAirResistancePatch{};
 std::array<SitePatch, 3> g_flyingTurnResistancePatches{};
-float g_turnAirResistanceStrength{1.0f};
-bool g_groundVehicleTurnResistance{};
+float g_groundStrength{};
+float g_airStrength{};
+float g_aircraftStrength{};
+
 bool g_aircraftTurnResistance{};
 bool g_boatTurnResistance{};
 
@@ -45,9 +49,12 @@ TurnDamping ClassifyTurnDamping(const uint8_t* physical) {
         case kVehicleSubClassAutomobile:
         case kVehicleSubClassMonsterTruck:
         case kVehicleSubClassQuad:
+            return physical[kAutomobileContactWheels] > 0
+                ? TurnDamping::groundVehicle : TurnDamping::airborne;
         case kVehicleSubClassBike:
         case kVehicleSubClassBmx:
-            return TurnDamping::groundVehicle;
+            return physical[kBikeContactWheels] > 0
+                ? TurnDamping::groundVehicle : TurnDamping::airborne;
         case kVehicleSubClassTrailer:
             return physical[kAutomobileContactWheels] > 0
                 ? TurnDamping::groundVehicle : TurnDamping::stock;
@@ -64,56 +71,103 @@ TurnDamping ClassifyTurnDamping(const uint8_t* physical) {
     }
 }
 
-bool CorrectsTurnDamping(const uint8_t* physical) {
-    switch (ClassifyTurnDamping(physical)) {
-    case TurnDamping::groundVehicle:
-        return g_groundVehicleTurnResistance;
-    case TurnDamping::aircraft:
-        return g_aircraftTurnResistance;
-    case TurnDamping::boat:
-        return g_boatTurnResistance;
-    default:
-        return false;
-    }
-}
-
-// The per-frame factor for `m_vecTurnSpeed`. A decay applied once per frame
-// keeps the same fraction per second only when raised to the timestep ratio;
-// the strength interpolates the exponent between the stock `1` and that
-// ratio, so `0` is the untouched game and `100` is the 30 FPS vehicle. At
-// 30 FPS the ratio is one and every strength returns the stock constant.
+// A single site serves four independent switches. Any axle in contact
+// keeps a ground vehicle on its ground profile, including wheelies.
 float __cdecl GetTurnAirResistanceFactor(const uint8_t* physical) {
     const float stock = ReadGameFloat(kTurnAirResistanceConstant, 0.99f);
-    if (!(stock > 0.0f) || stock >= 1.0f || !CorrectsTurnDamping(physical)) {
+    if (!(stock > 0.0f && stock < 1.0f)) {
         return stock;
     }
-    const float exponent =
-        1.0f + (TimeStepRatio() - 1.0f) * g_turnAirResistanceStrength;
-    return std::pow(stock, exponent);
+    float strength;
+    Mechanic mechanic;
+    switch (ClassifyTurnDamping(physical)) {
+    case TurnDamping::groundVehicle:
+        strength = g_groundStrength;
+        mechanic = Mechanic::groundRotation;
+        break;
+    case TurnDamping::airborne:
+        strength = g_airStrength;
+        mechanic = Mechanic::airborneRotation;
+        break;
+    case TurnDamping::aircraft:
+        strength = g_aircraftTurnResistance ? g_aircraftStrength : 0.0f;
+        mechanic = Mechanic::aircraftTurnResistance;
+        break;
+    case TurnDamping::boat:
+        strength = g_boatTurnResistance ? 1.0f : 0.0f;
+        mechanic = Mechanic::boatHandling;
+        break;
+    default:
+        return stock;
+    }
+    if (strength == 0.0f) {
+        return stock;
+    }
+    return std::pow(stock, 1.0f + (ReferenceRatio(mechanic) - 1.0f) * strength);
+}
+
+// FlyingControl applies roll torque before damping. At a steady roll the
+// torque replaces the fraction L lost over an original frame. At a fraction
+// r of that frame the speed before damping is only 1 - L + r*L of the
+// original pre-damping speed. Recover the latter to evaluate the squared
+// speed term, then remove r*L of it. Three passes refine the estimate
+// because L itself depends on speed. Leave extreme handling values alone.
+float PlaneRollBase(float base, float speedTerm, float multiplier, float step,
+                    float fallback) {
+    if (!(multiplier > 0.0f && speedTerm > 0.0f && base > 0.0f && base < 1.0f)) {
+        return fallback;
+    }
+    const float reference = ReferenceStep(Mechanic::aircraftTurnResistance);
+    const float ratio = step / reference;
+    const float original = std::pow(base, reference);
+    float scale = 1.0f;
+    float loss = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        const float divisor = 1.0f + speedTerm * scale * scale;
+        loss = 1.0f - std::pow(original / divisor, reference);
+        const float totalLoss = multiplier * loss;
+        if (!(totalLoss >= 0.0f && totalLoss < 0.5f)) {
+            return fallback;
+        }
+        scale = 1.0f / (1.0f - (1.0f - ratio) * totalLoss);
+    }
+    const float target = 1.0f - ratio * loss * scale;
+    if (!(target > 0.0f && target <= 1.0f)) {
+        return fallback;
+    }
+    const float corrected = std::pow(target, 1.0f / step);
+    return fallback + (corrected - fallback) * g_aircraftStrength;
 }
 
 // The base FlyingControl raises to the timestep once more. Stock, it is
 // `pow(TurnRes, ts) / (1 + speedTerm)`; for an aircraft the turn resistance is
-// taken to the 30 FPS timestep instead, with the same strength as the `0.99`,
+// taken to the reference timestep instead, with the same strength as the `0.99`,
 // so the resistance per second is what one original frame had.
 float __cdecl FlyingTurnResistance(const uint8_t* vehicle,
                                    const float* turnResistance, float stock,
-                                   float speedTerm) {
+                                   float speedTerm, float rollMultiplier) {
     const float divisor = 1.0f + speedTerm;
-    if (!g_aircraftTurnResistance
+    if (!g_aircraftTurnResistance || g_aircraftStrength == 0.0f
         || ClassifyTurnDamping(vehicle) != TurnDamping::aircraft) {
         return stock / divisor;
     }
     __try {
-        const float timeStep = ReadGameFloat(kTimerTimeStep, kOriginalTimeStep);
+        const float reference = ReferenceStep(Mechanic::aircraftTurnResistance);
+        const float timeStep = ReadGameFloat(kTimerTimeStep, reference);
         const float base = *turnResistance;
-        if (timeStep <= 0.0f || timeStep >= kOriginalTimeStep
+        if (timeStep <= 0.0f || timeStep >= reference
             || !(base > 0.0f) || !std::isfinite(base)) {
             return stock / divisor;
         }
         const float exponent = timeStep
-            + (kOriginalTimeStep - timeStep) * g_turnAirResistanceStrength;
-        return std::pow(base, exponent) / divisor;
+            + (reference - timeStep) * g_aircraftStrength;
+        const float result = std::pow(base, exponent) / divisor;
+        if (rollMultiplier > 0.0f && g_aircraftStrength > 0.0f
+            && *reinterpret_cast<const int32_t*>(vehicle + kVehicleSubClass)
+                   == kVehicleSubClassPlane) {
+            return PlaneRollBase(base, speedTerm, rollMultiplier, timeStep, result);
+        }
+        return result;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return stock / divisor;
     }
@@ -151,45 +205,49 @@ __declspec(naked) void TurnAirResistanceThunk() {
 // Each replaces `fadd [1.0] / fdivr [esp+N]` with the speed term alone on the
 // x87 stack and leaves the quotient there. The `pow` call after the return
 // address writes eax, ecx and edx anyway, and nothing reads the flags. Once
-// the speed term is stored, `[esp+N]` is four bytes further up.
+// the multiplier and speed term are stored, [esp+N] is eight bytes further
+// up. Only Y (roll) needs the game's damping multiplier at [esp+10h].
 __declspec(naked) void FlyingTurnResistanceXThunk() {
     __asm {
+        push 0
         sub esp, 4
         fstp dword ptr [esp]
-        push dword ptr [esp + 0x20]
+        push dword ptr [esp + 0x24]
         lea eax, [edi + 0x40]
         push eax
         push esi
         call FlyingTurnResistance
-        add esp, 16
+        add esp, 20
         jmp kFlyingTurnResistanceXReturn
     }
 }
 
 __declspec(naked) void FlyingTurnResistanceYThunk() {
     __asm {
+        push dword ptr [esp + 0x10]
         sub esp, 4
         fstp dword ptr [esp]
-        push dword ptr [esp + 0x24]
+        push dword ptr [esp + 0x28]
         lea eax, [edi + 0x44]
         push eax
         push esi
         call FlyingTurnResistance
-        add esp, 16
+        add esp, 20
         jmp kFlyingTurnResistanceYReturn
     }
 }
 
 __declspec(naked) void FlyingTurnResistanceZThunk() {
     __asm {
+        push 0
         sub esp, 4
         fstp dword ptr [esp]
-        push dword ptr [esp + 0x28]
+        push dword ptr [esp + 0x2C]
         lea eax, [edi + 0x48]
         push eax
         push esi
         call FlyingTurnResistance
-        add esp, 16
+        add esp, 20
         jmp kFlyingTurnResistanceZReturn
     }
 }
@@ -200,9 +258,6 @@ bool EnsureTurnAirResistanceSite(const char* fixName) {
     if (g_turnAirResistancePatch.installed) {
         return true;
     }
-    g_turnAirResistanceStrength = static_cast<float>(std::clamp(
-        ReadNumber("vehicles", "turnAirResistanceStrength", 100), 0, 100))
-                                / 100.0f;
     if (InstallJump(g_turnAirResistancePatch, kTurnAirResistance,
                     &TurnAirResistanceThunk, kExpectedTurnAirResistance)) {
         return true;
@@ -221,13 +276,19 @@ bool InstallTurnAirResistanceFix() {
     if (!EnsureTurnAirResistanceSite("Turn air resistance fix")) {
         return false;
     }
-    g_groundVehicleTurnResistance = true;
-    char installed[160];
-    std::snprintf(installed, sizeof(installed),
-                  "Installed %.0f%% timestep-scaled turn air resistance for "
-                  "cars, bikes, quads and monster trucks, and grounded trailers.",
-                  g_turnAirResistanceStrength * 100.0f);
-    Log(installed);
+    g_groundStrength = ReadStrength("groundRotationStrength") / 100.0f;
+    return true;
+}
+
+bool InstallAirborneRotationFix() {
+    if (!EnsureTurnAirResistanceSite("Airborne rotation fix")) {
+        return false;
+    }
+    const float strength = ReadStrength("airborneRotationStrength") / 100.0f;
+    if (strength != 0.0f && !bikes::InstallAirbornePitchDamping(strength)) {
+        return false;
+    }
+    g_airStrength = strength;
     return true;
 }
 
@@ -254,6 +315,7 @@ bool InstallAircraftTurnResistanceFix() {
         return false;
     }
     patches.Commit();
+    g_aircraftStrength = ReadStrength("aircraftTurnResistanceStrength") / 100.0f;
     g_aircraftTurnResistance = true;
     Log("Installed timestep-scaled turn resistance for aircraft.");
     return true;

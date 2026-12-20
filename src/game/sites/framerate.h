@@ -5,6 +5,13 @@
 
 namespace hff {
 
+// RsEventHandler is reached before drawing the front end or running a
+// gameplay frame. No patch group executes while we install it here.
+constexpr uintptr_t kEventHandler = 0x00619B60;
+constexpr int kIdleEvent = 0x1A;
+constexpr int kFrontendIdleEvent = 0x1B;
+constexpr std::array<uint8_t, 5> kExpectedEventHandler{0x56, 0x8B, 0x74, 0x24, 0x0C};
+
 // San Andreas gates its whole frame limiter behind the menu preference
 // `CMenuManager::m_bPrefsFrameLimiter`. With it off the limiter code is jumped
 // over and `RsGlobal.frameLimit` is never consulted, so writing a limit alone
@@ -12,11 +19,11 @@ namespace hff {
 // without touching the saved preference.
 constexpr uintptr_t kFrameLimiterGate = 0x00748D68;
 constexpr std::array<uint8_t, 2> kExpectedFrameLimiterGate{0x75, 0x17};
-// WidescreenFixesPack replaces the limiter with its own and, on the first pass
-// of the main loop, looks this `jne` up by its bytes to remove it; finding the
-// gate already turned into `jmp` would leave that search empty.
+// Some WidescreenFix builds find this jne by its bytes on the first pass
+// of the main loop and remove it. Changing it to jmp earlier breaks the search.
 constexpr char kWidescreenFixModule[] = "GTASA.WidescreenFix.asi";
-// The store of the default 30 into `RsGlobal.frameLimit`.
+// The main loop reads the full signed dword with fild. Patch all four
+// bytes of the default 30 stored in `RsGlobal.frameLimit`.
 constexpr uintptr_t kFrameLimitStore = 0x00619620;
 constexpr uintptr_t kFrameLimitStoreOperand = 0x00619626;
 constexpr std::array<uint8_t, 10> kExpectedFrameLimitStore{

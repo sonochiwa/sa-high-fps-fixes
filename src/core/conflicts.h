@@ -8,7 +8,7 @@ namespace hff {
 struct ForeignBranch {
     bool found{};
     // True when the foreign padding may run past the end of this plugin's
-    // span, so the bytes after it need restoring too.
+    // span. Refuse to take it over.
     bool mayOverrun{};
     uintptr_t target{};
 };

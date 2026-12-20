@@ -16,32 +16,13 @@ struct InstallSummary {
     size_t installed{};
     size_t failed{};
     size_t disabled{};
+    size_t pending{};
+    size_t delegated{};
+    size_t partial{};
 };
 
 InstallSummary g_installSummary{};
 std::atomic<bool> g_fixesInstalled{};
-
-// The handling switches added since 1.3.0. `classicHandling=1` keeps all of
-// them off, whatever their own keys say, so a vehicle drives and flies as it
-// did before 1.3.0: planted at a high frame rate rather than as at 30 FPS.
-constexpr const char* kHandlingKeys[] = {
-    "turnAirResistance", "aircraftTurnResistance", "steerInputRate",
-    "gearChangeInertia", "gearChangeKick", "suspensionDampingLimit",
-    "suspensionLoadLean", "wheelSlipRate",
-};
-bool g_classicHandling = false;
-
-bool IsHandlingKey(const char* section, const char* key) {
-    if (_stricmp(section, "vehicles") != 0) {
-        return false;
-    }
-    for (const char* handlingKey : kHandlingKeys) {
-        if (_stricmp(handlingKey, key) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
 
 void LogDisabled(const char* name, const char* reason) {
     std::string message(name);
@@ -51,21 +32,15 @@ void LogDisabled(const char* name, const char* reason) {
 
 } // namespace
 
-void ReadClassicHandling() {
-    g_classicHandling = ReadSetting("vehicles", "classicHandling", false);
-}
-
 void InstallFix(const char* section, const char* key, const char* name,
                 bool (*installer)(), bool defaultOn) {
-    if (g_classicHandling && IsHandlingKey(section, key)) {
-        // The key stays a recognized one, whatever it says.
-        RegisterConfigKey(section, key);
-        ++g_installSummary.disabled;
-        LogDisabled(name, " disabled by classicHandling.");
-        return;
-    }
     if (ReadSetting(section, key, defaultOn)) {
-        CountInstall(installer());
+        const auto pending = g_installSummary.pending;
+        const auto partial = g_installSummary.partial;
+        const bool ok = installer();
+        if (pending == g_installSummary.pending && partial == g_installSummary.partial) {
+            CountInstall(ok);
+        }
         return;
     }
     ++g_installSummary.disabled;
@@ -85,13 +60,27 @@ void CountDisabled(size_t fixes, const char* message) {
     Log(message);
 }
 
+void CountPending() { ++g_installSummary.pending; }
+void CountPartial() { ++g_installSummary.partial; }
+
+void CompletePending(Outcome outcome) {
+    if (g_installSummary.pending) { --g_installSummary.pending; }
+    switch (outcome) {
+    case Outcome::installed: CountInstall(true); break;
+    case Outcome::failed: CountInstall(false); break;
+    case Outcome::delegated: ++g_installSummary.delegated; break;
+    case Outcome::partial: CountPartial(); break;
+    }
+    if (FixesInstalled()) { LogInstallSummary(); }
+}
+
 void LogInstallSummary() {
-    char summary[192];
+    char summary[224];
+    const auto& s = g_installSummary;
     std::snprintf(summary, sizeof(summary),
-                  "Installation summary: %u installed, %u failed, %u disabled by configuration.",
-                  static_cast<unsigned>(g_installSummary.installed),
-                  static_cast<unsigned>(g_installSummary.failed),
-                  static_cast<unsigned>(g_installSummary.disabled));
+                  "Installation summary: %zu installed, %zu failed, %zu disabled by configuration, "
+                  "%zu pending, %zu delegated, %zu partial.",
+                  s.installed, s.failed, s.disabled, s.pending, s.delegated, s.partial);
     Log(summary);
 }
 

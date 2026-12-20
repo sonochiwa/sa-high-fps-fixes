@@ -4,17 +4,14 @@
 
 namespace hff {
 
-// Points the settings at HighFpsFixes.ini. Settings can be read from then on,
-// so `log` is read before anything else.
-void SetConfigPath(const std::string& path);
-// Creates the INI from the embedded default when it is missing, migrates keys
-// of older releases, adds missing keys and refreshes the version header.
-void PrepareConfig();
+// Physics values: 0 skips installation, -1 inherits targetFPS, positive values override it.
+constexpr int kInheritFPS = -1;
+
+// Create a missing INI. Read existing files without rewriting them.
+void PrepareConfig(const std::wstring& path, const std::wstring& logPath);
 bool ReadSetting(const char* section, const char* key, bool defaultValue);
 int ReadNumber(const char* section, const char* key, int defaultValue);
-// Marks a key as known without reading it.
-void RegisterConfigKey(const char* section, const char* key);
-void AddConfigWarning(const char* section, const char* key, const char* reason);
+int ReadStrength(const char* key);
 // Logs unknown keys and every warning collected while reading.
 void ReportConfigWarnings();
 

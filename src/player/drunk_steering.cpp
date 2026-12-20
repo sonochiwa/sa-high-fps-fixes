@@ -39,7 +39,6 @@ bool InstallDrunkSteerDelayFix() {
             "GTA SA 1.0 US.");
         return false;
     }
-    ResetFrameTicks();
     Log("Installed a time-based drunk driving steering delay.");
     return true;
 }

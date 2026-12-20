@@ -30,17 +30,43 @@ std::array<SitePatch, kStatTruncSites.size()> g_statTruncPatches{};
 std::array<float, kStatTruncSites.size()> g_statTruncCarries{};
 std::array<FrameResult, kStatTruncSites.size()> g_statTruncResults{};
 
+// Keep carries and installation in source order. Search a sorted index
+// by return address instead of scanning all sites on each timer update.
+constexpr auto MakeTimerIndex() {
+    std::array<size_t, kStatTruncSites.size()> order{};
+    for (size_t i = 0; i < order.size(); ++i) {
+        size_t pos = i;
+        while (pos && kStatTruncSites[order[pos - 1]].address > kStatTruncSites[i].address) {
+            order[pos] = order[pos - 1];
+            --pos;
+        }
+        order[pos] = i;
+    }
+    return order;
+}
+constexpr auto kTimerIndex = MakeTimerIndex();
+
+constexpr size_t TimerIndex(uintptr_t site) {
+    size_t lo = 0, hi = kTimerIndex.size();
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        const size_t index = kTimerIndex[mid];
+        const auto address = kStatTruncSites[index].address + 5;
+        if (address == site) { return index; }
+        if (address < site) { lo = mid + 1; } else { hi = mid; }
+    }
+    return kTimerIndex.size();
+}
+static_assert([]() constexpr {
+    for (size_t i = 0; i < kTimerIndex.size(); ++i) {
+        if (TimerIndex(kStatTruncSites[i].address + 5) != i) { return false; }
+    }
+    return true;
+}());
+
 int32_t __cdecl TruncateStatWithCarry(double value, uintptr_t site) {
     __try {
-        size_t index = kStatTruncSites.size();
-        for (size_t i = 0; i < kStatTruncSites.size(); ++i) {
-            // The return address the wrapper sees is the instruction after the
-            // call, and the table holds the address of the call itself.
-            if (kStatTruncSites[i].address + 5 == site) {
-                index = i;
-                break;
-            }
-        }
+        const size_t index = TimerIndex(site);
         if (index == kStatTruncSites.size() || !std::isfinite(value)) {
             return static_cast<int32_t>(value);
         }
@@ -145,11 +171,13 @@ void InstallScriptTimerCarry() {
     }
     g_scriptTimerPending = false;
     if (!CallsFtol(kScriptTimerTruncCall)) {
+        CompletePending(Outcome::delegated);
         Log("Script timers left as they are: another plugin, such as "
             "SilentPatch, already handles their frame time.");
         return;
     }
-    InstallTruncCarryGroup(kTruncGroupScript, "script timer");
+    CompletePending(InstallTruncCarryGroup(kTruncGroupScript, "script timer")
+                    ? Outcome::installed : Outcome::partial);
 }
 
 } // namespace
@@ -204,9 +232,12 @@ bool InstallMissionTimersFix() {
     }
     // Never written back over another plugin's carry at the same call.
     ExemptFromConflictGuard(kScriptTimerTruncCall);
-    if (InstallFrameHook("Mission timer fix")) {
+    if (InstallFrameHook("Mission timer fix") && AddFrameCallback(&InstallScriptTimerCarry)) {
+        CountPending();
         g_scriptTimerPending = true;
-        AddFrameCallback(&InstallScriptTimerCarry);
+    } else {
+        CountPartial();
+        Log("Only the mission countdown is active. Script timer hook unavailable.");
     }
     return true;
 }

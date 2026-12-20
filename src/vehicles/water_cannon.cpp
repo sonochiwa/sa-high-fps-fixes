@@ -40,7 +40,6 @@ bool InstallWaterCannonFix() {
             "do not match GTA SA 1.0 US.");
         return false;
     }
-    ResetFrameTicks();
     Log("Installed water cannon jets that reach as far as at 30 FPS.");
     return true;
 }

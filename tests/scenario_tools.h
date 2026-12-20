@@ -24,6 +24,7 @@ ScenarioList WorldScenarios();
 ScenarioList VehicleScenarios();
 ScenarioList BikeScenarios();
 ScenarioList RollScenarios();
+ScenarioList RateScenarios();
 ScenarioList AircraftScenarios();
 ScenarioList PedScenarios();
 ScenarioList ScriptScenarios();

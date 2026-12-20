@@ -23,7 +23,7 @@ std::array<SitePatch, 2> g_transmissionPatches{};
 // The engine inertia term is a difference between two frames, so it is
 // scaled to the difference one original frame would have seen.
 float __cdecl GetTransmissionInertiaScale() {
-    const float ratio = TimeStepRatio();
+    const float ratio = ReferenceRatio(Mechanic::gearShiftInertia);
     return ratio > 0.0f ? 1.0f / ratio : 1.0f;
 }
 
@@ -34,7 +34,7 @@ float __cdecl GetTransmissionSmootherFrac() {
     if (!(frac > 0.0f) || frac >= 1.0f) {
         return frac;
     }
-    return std::pow(frac, TimeStepRatio());
+    return std::pow(frac, ReferenceRatio(Mechanic::gearShiftInertia));
 }
 
 // Replaces `fld st(0) / fsub [ebp] / jne`. On entry st(0) is the gear band
@@ -145,7 +145,7 @@ bool InstallGearChangeKickFix() {
     if (!InstallFrameHook("Gear change kick fix")) {
         return false;
     }
-    AddFrameCallback(&UpdateAcLoopFrameCount);
+    if (!AddFrameCallback(&UpdateAcLoopFrameCount)) { return false; }
     Log("Installed a real-time wait between engine acceleration loops, so an "
         "upshift kicks the car once.");
     return true;

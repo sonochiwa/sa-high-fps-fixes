@@ -1,6 +1,7 @@
 #include "world/samp_objects.h"
 
 #include "core/log.h"
+#include "core/fixes.h"
 #include "core/patch.h"
 #include "game/addresses.h"
 #include "game/frame_hook.h"
@@ -194,9 +195,8 @@ bool InstallSampObjectPatches(HMODULE samp) {
                           kSampObjectMoveArrivalPattern.data(),
                           kSampObjectArrivalPatchSize, 0xE9),
             g_sampObjectArrivalPatch)) {
-        g_sampObjectRotationReturn = 0;
-        g_sampObjectArrivedReturn = 0;
-        g_sampObjectMovingReturn = 0;
+        // PatchSet rolls back on scope exit. Keep the destinations valid if
+        // restoring the first branch fails or another module chained to it.
         Log("SA-MP moving object rotation fix skipped: CObject::Process bytes "
             "around the arrival test are not the expected ones.");
         return false;
@@ -208,7 +208,7 @@ bool InstallSampObjectPatches(HMODULE samp) {
 }
 
 // samp.dll is often loaded after this plugin has started, so it is looked for
-// once a second from the game thread until it turns up.
+// every 60 frames from the game thread until it turns up.
 uint32_t g_sampPollFrame{};
 bool g_sampPolling{};
 
@@ -223,7 +223,7 @@ void PollForSampDll() {
     g_sampPollFrame = frame;
     if (const HMODULE samp = GetModuleHandleA("samp.dll")) {
         g_sampPolling = false;
-        InstallSampObjectPatches(samp);
+        CompletePending(InstallSampObjectPatches(samp) ? Outcome::installed : Outcome::failed);
     }
 }
 
@@ -236,8 +236,9 @@ bool InstallSampObjectRotationFix() {
     if (!InstallFrameHook("SA-MP moving object rotation fix")) {
         return false;
     }
+    if (!AddFrameCallback(&PollForSampDll)) { return false; }
+    CountPending();
     g_sampPolling = true;
-    AddFrameCallback(&PollForSampDll);
     Log("SA-MP moving object rotation fix waits for samp.dll.");
     return true;
 }

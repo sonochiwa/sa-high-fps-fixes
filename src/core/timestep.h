@@ -4,12 +4,27 @@
 
 namespace hff {
 
+// Only handling corrections use these rates. Game clocks retain the original step.
+enum class Mechanic {
+#define HFF_MECHANIC(name) name,
+#include "core/mechanics.inc"
+#undef HFF_MECHANIC
+    count
+};
+void ConfigurePhysicsRates();
+int TargetFPS(Mechanic mechanic);
+float ReferenceStep(Mechanic mechanic);
+float ReferenceRatio(Mechanic mechanic, float step);
+float ReferenceRatio(Mechanic mechanic);
+
 // The 30 FPS timestep as a variable, for thunks that divide by it from memory.
 extern float g_originalTimeStepValue;
 
 // 1.0 at the original 30 FPS timestep, shrinking proportionally as the frame
 // rate rises.
 float TimeStepRatio();
+// Preserve the original low-FPS behavior of the formerly fixed 30 Hz steps.
+float FrameCorrectionRatio(Mechanic mechanic);
 // Adds whole milliseconds to an integer timer and carries the fraction.
 int AccumulateMilliseconds(float milliseconds, float& fraction);
 

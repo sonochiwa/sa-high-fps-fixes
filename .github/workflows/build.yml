@@ -26,5 +26,9 @@ jobs:
         shell: pwsh
         run: .\tools\validate-project.ps1
 
+      - name: Test configuration, patches and measurements
+        shell: cmd
+        run: tests\config-tests.cmd
+
       - name: Build ${{ matrix.configuration }}|Win32
         run: msbuild HighFpsFixes.sln /t:Rebuild /p:Configuration=${{ matrix.configuration }} /p:Platform=Win32 /warnaserror

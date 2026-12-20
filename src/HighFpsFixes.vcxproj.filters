@@ -61,9 +61,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="HighFpsFixes.cpp" />
-    <ClCompile Include="core\config_migration.cpp">
-      <Filter>core</Filter>
-    </ClCompile>
     <ClCompile Include="core\config.cpp">
       <Filter>core</Filter>
     </ClCompile>
@@ -338,9 +335,6 @@
   <ItemGroup>
     <ClInclude Include="resource.h" />
     <ClInclude Include="version.h" />
-    <ClInclude Include="core\config_migration.h">
-      <Filter>core</Filter>
-    </ClInclude>
     <ClInclude Include="core\config.h">
       <Filter>core</Filter>
     </ClInclude>

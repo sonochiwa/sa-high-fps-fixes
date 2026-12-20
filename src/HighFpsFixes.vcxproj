@@ -90,7 +90,6 @@
 
   <ItemGroup>
     <ClCompile Include="HighFpsFixes.cpp" />
-    <ClCompile Include="core\config_migration.cpp" />
     <ClCompile Include="core\config.cpp" />
     <ClCompile Include="core\conflicts.cpp" />
     <ClCompile Include="core\fixes.cpp" />
@@ -201,7 +200,6 @@
   <ItemGroup>
     <ClInclude Include="resource.h" />
     <ClInclude Include="version.h" />
-    <ClInclude Include="core\config_migration.h" />
     <ClInclude Include="core\config.h" />
     <ClInclude Include="core\conflicts.h" />
     <ClInclude Include="core\fixes.h" />
@@ -311,6 +309,7 @@
     <None Include="..\.github\workflows\release.yml" />
     <None Include="..\CHANGELOG.md" />
     <None Include="..\LICENSE" />
+    <None Include="core\mechanics.inc" />
     <None Include="..\README.md" />
     <None Include="..\Config\HighFpsFixes.ini" />
     <None Include="..\.github\workflows\build.yml" />

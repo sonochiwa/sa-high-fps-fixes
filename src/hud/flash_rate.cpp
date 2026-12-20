@@ -94,7 +94,7 @@ bool InstallHudFlashRateFix() {
         return false;
     }
 
-    const bool disableFlashing = ReadSetting("hud", "disableFlashing", false);
+    const bool disableFlashing = !ReadSetting("interface", "hudFlashing", true);
 
     // Seed the clock before the game can read it, then redirect the reads.
     g_hudFlashClock = 0;

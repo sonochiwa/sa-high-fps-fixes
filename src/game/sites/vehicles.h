@@ -241,15 +241,16 @@ constexpr std::array<uint8_t, 47> kExpectedAttachedSpeedClamp{
 constexpr uintptr_t kAiAircraftSteerRate = 0x004235D2;
 constexpr uintptr_t kAiAircraftSteerRateReturn = 0x004235F3;
 
-// CPlane::ProcessFlyingCarStuff takes control away from a damaged plane: for
-// each damaged part it multiplies one slewed control input, m_fLeftRightSkid,
-// m_fSteeringUpDown or m_fSteeringLeftRight, by 1 - 0.2 * the part's damage
-// status every frame, after CPlane::ProcessControlInputs has eased it towards
-// the stick. Part 16 bleeds the skid, 17 and 18 the pitch, 19 and 20 the roll;
-// a part counts when its node exists and its status, read with
-// CDamageManager::GetAeroplaneCompStatus, is above zero. The factor is on the
-// x87 stack when the input is read:
-// fmul dword ptr [esi+988h] / [esi+98Ch] / [esi+990h]
+// ProcessControlInputs replaces the throttle from the pad each frame.
+// ProcessFlyingCarStuff offsets the fresh value by the engine sputter.
+constexpr uintptr_t kPlaneThrottleSputter = 0x006CBA8F;
+constexpr std::array<uint8_t, 6> kExpectedPlaneThrottleSputter{
+    0xD8, 0x0D, 0x5C, 0xCB, 0xB7, 0x00
+};
+
+// Each damaged part with a node multiplies its eased control input by
+// 1 - 0.2 * damage status. The factor is on the x87 stack at the fmul
+// of m_fLeftRightSkid, m_fSteeringUpDown or m_fSteeringLeftRight.
 constexpr uintptr_t kGetAeroplaneCompStatus = 0x006C2300;
 constexpr size_t kAutomobileDamageManager = 0x5A0;
 constexpr size_t kAutomobileNodes = 0x648;

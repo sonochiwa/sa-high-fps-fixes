@@ -127,7 +127,6 @@ bool InstallFireSpreadFix() {
         Log("Fire spread fix skipped: unexpected creeping fire update.");
         return false;
     }
-    ResetFrameTicks();
     patches.Commit();
     Log("Installed frame-rate independent fire event rates.");
     return true;

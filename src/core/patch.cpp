@@ -42,18 +42,11 @@ struct ClaimedRange {
 std::array<ClaimedRange, 384> g_claimedRanges{};
 size_t g_claimedRangeCount{};
 
-bool RegisterInstalledPatch(void* patch, RegisteredPatchKind kind) {
-    for (size_t i = 0; i < g_installedPatchCount; ++i) {
-        if (g_installedPatches[i].patch == patch) {
-            return true;
-        }
-    }
-    if (g_installedPatchCount == g_installedPatches.size()) {
-        Log("Patch installation refused: restoration registry is full.");
-        return false;
-    }
+// Every registered patch owns a claimed range. Only the game thread
+// mutates either table, so reserving a range guarantees registry space.
+static_assert(g_claimedRanges.size() <= g_installedPatches.size());
+void RegisterInstalledPatch(void* patch, RegisteredPatchKind kind) {
     g_installedPatches[g_installedPatchCount++] = {patch, kind};
-    return true;
 }
 
 void UnregisterInstalledPatch(const void* patch) {
@@ -139,16 +132,16 @@ void ReportPatchMismatch(uintptr_t address, const uint8_t* expected,
 
 void RecordSiteTail(SitePatch& patch) {
     patch.tail.fill(0);
-    CopyMemoryForDiagnostics(patch.address + patch.size, patch.tail.data(),
-                             patch.tail.size());
+    patch.tailReadable = CopyMemoryForDiagnostics(patch.address + patch.size,
+                                                  patch.tail.data(), patch.tail.size());
 }
 
 } // namespace
 
 bool InstallBranch(SitePatch& patch, uintptr_t address, const void* target,
                    const uint8_t* expected, size_t size, uint8_t opcode) {
-    if (size < 5 || size > patch.original.size()) {
-        Log("Patch site rejected: the site is larger than a patch record.");
+    if (patch.installed || size < 5 || size > patch.original.size()) {
+        Log("Patch site rejected: already installed or invalid span.");
         return false;
     }
     if (!MemoryMatchesRaw(address, expected, size)) {
@@ -180,7 +173,8 @@ bool InstallBranch(SitePatch& patch, uintptr_t address, const void* target,
     patch.address = address;
     patch.size = size;
     if (!CopyMemoryForDiagnostics(address, patch.original.data(), size)) {
-        std::memcpy(patch.original.data(), expected, size);
+        ReleasePatchRange(address);
+        return false;
     }
 
     std::array<uint8_t, 48> replacement{};
@@ -188,16 +182,14 @@ bool InstallBranch(SitePatch& patch, uintptr_t address, const void* target,
     replacement[0] = opcode;
     const int32_t relative = static_cast<int32_t>(displacement);
     std::memcpy(replacement.data() + 1, &relative, sizeof(relative));
-    patch.written = replacement;
     patch.reasserted = 0;
     RecordSiteTail(patch);
+    patch.written = replacement;
     patch.installed = WriteBytes(address, replacement.data(), size);
     if (!patch.installed) {
         ReleasePatchRange(address);
-    } else if (!RegisterInstalledPatch(&patch, RegisteredPatchKind::site)) {
-        WriteBytes(patch.address, patch.original.data(), patch.size);
-        ReleasePatchRange(address);
-        patch.installed = false;
+    } else {
+        RegisterInstalledPatch(&patch, RegisteredPatchKind::site);
     }
     return patch.installed;
 }
@@ -226,28 +218,31 @@ bool RepointCall(SitePatch& patch, uintptr_t address, uintptr_t expectedCallee,
                          expected.size(), 0xE8);
 }
 
-// A site another module has rewritten since is left as that module has it:
-// putting the old bytes back would cut its hook out as well.
-void RestoreSite(SitePatch& patch) {
-    if (!patch.installed) {
-        return;
-    }
-    if (MemoryMatchesRaw(patch.address, patch.written.data(), patch.size)) {
-        WriteBytes(patch.address, patch.original.data(), patch.size);
-    } else {
+// Keep ownership records and executable gateways alive when another
+// module may still chain here, or when writing the original bytes failed.
+static bool RestoreOwned(uintptr_t address, const uint8_t* written,
+                         const uint8_t* original, size_t size) {
+    if (!MemoryMatchesRaw(address, written, size) || !WriteBytes(address, original, size)) {
         char line[128];
-        std::snprintf(line, sizeof(line),
-                      "Patch at 0x%08X was rewritten by another module; left "
-                      "as it is.",
-                      static_cast<unsigned>(patch.address));
+        std::snprintf(line, sizeof(line), "Rollback at 0x%08X refused or failed. Retaining patch state.",
+                      static_cast<unsigned>(address));
         Log(line);
+        return false;
     }
-    ReleasePatchRange(patch.address);
-    patch.installed = false;
-    UnregisterInstalledPatch(&patch);
+    ReleasePatchRange(address);
+    return true;
+}
+
+void RestoreSite(SitePatch& patch) {
+    if (patch.installed && RestoreOwned(patch.address, patch.written.data(),
+                                        patch.original.data(), patch.size)) {
+        patch.installed = false;
+        UnregisterInstalledPatch(&patch);
+    }
 }
 
 bool InstallByte(BytePatch& patch, uintptr_t address, uint8_t value) {
+    if (patch.installed) { return false; }
     __try {
         patch.original = *reinterpret_cast<const uint8_t*>(address);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -257,21 +252,18 @@ bool InstallByte(BytePatch& patch, uintptr_t address, uint8_t value) {
         return false;
     }
     patch.address = address;
+    patch.written = value;
     patch.installed = WriteBytes(address, &value, 1);
     if (!patch.installed) {
         ReleasePatchRange(address);
-    } else if (!RegisterInstalledPatch(&patch, RegisteredPatchKind::byte)) {
-        WriteBytes(patch.address, &patch.original, 1);
-        ReleasePatchRange(address);
-        patch.installed = false;
+    } else {
+        RegisterInstalledPatch(&patch, RegisteredPatchKind::byte);
     }
     return patch.installed;
 }
 
 void RestoreByte(BytePatch& patch) {
-    if (patch.installed) {
-        WriteBytes(patch.address, &patch.original, 1);
-        ReleasePatchRange(patch.address);
+    if (patch.installed && RestoreOwned(patch.address, &patch.written, &patch.original, 1)) {
         patch.installed = false;
         UnregisterInstalledPatch(&patch);
     }
@@ -279,7 +271,7 @@ void RestoreByte(BytePatch& patch) {
 
 bool InstallRawPatch(RawPatch& patch, uintptr_t address,
                      const uint8_t* replacement, size_t size) {
-    if (size == 0 || size > patch.original.size()) {
+    if (patch.installed || size == 0 || size > patch.original.size()) {
         return false;
     }
     __try {
@@ -293,21 +285,19 @@ bool InstallRawPatch(RawPatch& patch, uintptr_t address,
     }
     patch.address = address;
     patch.size = size;
+    std::memcpy(patch.written.data(), replacement, size);
     patch.installed = WriteBytes(address, replacement, size);
     if (!patch.installed) {
         ReleasePatchRange(address);
-    } else if (!RegisterInstalledPatch(&patch, RegisteredPatchKind::raw)) {
-        WriteBytes(patch.address, patch.original.data(), patch.size);
-        ReleasePatchRange(address);
-        patch.installed = false;
+    } else {
+        RegisterInstalledPatch(&patch, RegisteredPatchKind::raw);
     }
     return patch.installed;
 }
 
 void RestoreRawPatch(RawPatch& patch) {
-    if (patch.installed) {
-        WriteBytes(patch.address, patch.original.data(), patch.size);
-        ReleasePatchRange(patch.address);
+    if (patch.installed && RestoreOwned(patch.address, patch.written.data(),
+                                        patch.original.data(), patch.size)) {
         patch.installed = false;
         UnregisterInstalledPatch(&patch);
     }
@@ -315,7 +305,7 @@ void RestoreRawPatch(RawPatch& patch) {
 
 bool InstallDetour(DetourPatch& patch, uintptr_t address, const void* target,
                    const uint8_t* expected, size_t size) {
-    if (size < 5 || size > patch.original.size()) {
+    if (patch.installed || size < 5 || size > patch.original.size()) {
         return false;
     }
     if (!MemoryMatchesRaw(address, expected, size)) {
@@ -326,17 +316,29 @@ bool InstallDetour(DetourPatch& patch, uintptr_t address, const void* target,
         return false;
     }
 
+    // Reserve room for the longest supported prologue and its return jump.
+    // The branch itself immediately follows the actual stolen instructions.
+    constexpr size_t capacity = std::tuple_size_v<decltype(patch.original)> + 5;
     auto* gateway = static_cast<uint8_t*>(VirtualAlloc(
-        nullptr, size + 5, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+        nullptr, capacity, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!gateway) {
         ReleasePatchRange(address);
         return false;
     }
-    std::memcpy(gateway, reinterpret_cast<const void*>(address), size);
-    gateway[size] = 0xE9;
+    std::array<uint8_t, capacity> code{};
+    std::memcpy(code.data(), expected, size);
+    code[size] = 0xE9;
     const int32_t gatewayBack = static_cast<int32_t>(
         address + size - reinterpret_cast<uintptr_t>(gateway + size + 5));
-    std::memcpy(gateway + size + 1, &gatewayBack, sizeof(gatewayBack));
+    std::memcpy(code.data() + size + 1, &gatewayBack, sizeof(gatewayBack));
+    std::memcpy(gateway, code.data(), code.size());
+    DWORD old{};
+    if (!VirtualProtect(gateway, capacity, PAGE_EXECUTE_READ, &old)
+        || !FlushInstructionCache(GetCurrentProcess(), gateway, capacity)) {
+        ReleasePatchRange(address);
+        VirtualFree(gateway, 0, MEM_RELEASE);
+        return false;
+    }
 
     const intptr_t displacement = reinterpret_cast<intptr_t>(target)
                                 - static_cast<intptr_t>(address + 5);
@@ -356,38 +358,33 @@ bool InstallDetour(DetourPatch& patch, uintptr_t address, const void* target,
     replacement[0] = 0xE9;
     const int32_t relative = static_cast<int32_t>(displacement);
     std::memcpy(replacement.data() + 1, &relative, sizeof(relative));
+    patch.written = replacement;
     patch.installed = WriteBytes(address, replacement.data(), size);
     if (!patch.installed) {
         ReleasePatchRange(address);
         VirtualFree(gateway, 0, MEM_RELEASE);
         patch.gateway = nullptr;
-    } else if (!RegisterInstalledPatch(&patch, RegisteredPatchKind::detour)) {
-        WriteBytes(patch.address, patch.original.data(), patch.size);
-        ReleasePatchRange(address);
-        VirtualFree(gateway, 0, MEM_RELEASE);
-        patch.gateway = nullptr;
-        patch.installed = false;
+    } else {
+        RegisterInstalledPatch(&patch, RegisteredPatchKind::detour);
     }
     return patch.installed;
 }
 
 void RestoreDetour(DetourPatch& patch) {
-    if (patch.installed) {
-        WriteBytes(patch.address, patch.original.data(), patch.size);
-        ReleasePatchRange(patch.address);
+    if (patch.installed && RestoreOwned(patch.address, patch.written.data(),
+                                        patch.original.data(), patch.size)) {
         patch.installed = false;
         UnregisterInstalledPatch(&patch);
     }
-    if (patch.gateway) {
+    if (!patch.installed && patch.gateway) {
         VirtualFree(patch.gateway, 0, MEM_RELEASE);
         patch.gateway = nullptr;
     }
 }
 
 void RestoreAllPatches() {
-    while (g_installedPatchCount != 0) {
-        const RegisteredPatch entry =
-            g_installedPatches[g_installedPatchCount - 1];
+    for (size_t i = g_installedPatchCount; i > 0; --i) {
+        const RegisteredPatch entry = g_installedPatches[i - 1];
         switch (entry.kind) {
         case RegisteredPatchKind::site:
             RestoreSite(*static_cast<SitePatch*>(entry.patch));

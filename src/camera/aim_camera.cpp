@@ -33,7 +33,7 @@ enum CamMode : int16_t {
 
 CameraProcessFn g_originalCameraProcess{};
 AimWeaponFn g_originalAimWeapon{};
-bool g_aimHooksCreated{};
+bool g_aimHooksActive{};
 int g_aimGuardDepth{};
 float g_savedAimTimeStep{};
 float g_savedAimTimeStepNonClipped{};
@@ -168,7 +168,7 @@ void EndAimTimeStepGuard() {
 // depth is cleared.
 void __fastcall HookedCameraProcess(void* camera, void*) {
     g_aimGuardDepth = 0;
-    const bool guard = IsAimCameraActive(camera);
+    const bool guard = g_aimHooksActive && IsAimCameraActive(camera);
     if (guard) {
         BeginAimTimeStepGuard();
     }
@@ -184,13 +184,14 @@ void __fastcall HookedCameraProcess(void* camera, void*) {
 void __fastcall HookedProcessAimWeapon(void* cam, void*, const Vec3* target,
                                        float orientation, float speedVar,
                                        float speedVarWanted) {
-    BeginAimTimeStepGuard();
+    const bool guard = g_aimHooksActive;
+    if (guard) { BeginAimTimeStepGuard(); }
     const Vec3 zero{};
     __try {
         g_originalAimWeapon(cam, target ? *target : zero, orientation, speedVar,
                             speedVarWanted);
     } __finally {
-        EndAimTimeStepGuard();
+        if (guard) { EndAimTimeStepGuard(); }
     }
 }
 
@@ -252,7 +253,6 @@ bool InstallAimCameraShakeFix() {
         Log("Aim camera shake fix skipped: MinHook initialization failed.");
         return false;
     }
-    g_aimHooksCreated = true;
     const bool created =
         MH_CreateHook(reinterpret_cast<void*>(kCameraProcess),
                       &HookedCameraProcess,
@@ -265,8 +265,10 @@ bool InstallAimCameraShakeFix() {
     bool enabled = false;
     if (created) {
         ThreadFreezeLock lock;
-        enabled = MH_EnableHook(reinterpret_cast<void*>(kCameraProcess)) == MH_OK
-            && MH_EnableHook(reinterpret_cast<void*>(kProcessAimWeapon)) == MH_OK;
+        // Activate both camera detours in one thread freeze during startup.
+        enabled = MH_QueueEnableHook(reinterpret_cast<void*>(kCameraProcess)) == MH_OK
+            && MH_QueueEnableHook(reinterpret_cast<void*>(kProcessAimWeapon)) == MH_OK
+            && MH_ApplyQueued() == MH_OK;
     }
     if (!enabled) {
         RemoveAimCameraHooks();
@@ -274,23 +276,28 @@ bool InstallAimCameraShakeFix() {
         Log("Aim camera shake fix skipped: camera hooks could not be installed.");
         return false;
     }
+    g_aimHooksActive = true;
     Log("Installed scoped aim-camera timestep guards around CCamera::Process and "
         "Process_AimWeapon, with the aim FOV zoom kept on the real timestep.");
     return true;
 }
 
 void RemoveAimCameraHooks() {
-    if (!g_aimHooksCreated) {
-        return;
-    }
+    g_aimHooksActive = false;
     ThreadFreezeLock lock;
-    MH_DisableHook(reinterpret_cast<void*>(kCameraProcess));
-    MH_DisableHook(reinterpret_cast<void*>(kProcessAimWeapon));
-    MH_RemoveHook(reinterpret_cast<void*>(kCameraProcess));
-    MH_RemoveHook(reinterpret_cast<void*>(kProcessAimWeapon));
-    g_originalCameraProcess = nullptr;
-    g_originalAimWeapon = nullptr;
-    g_aimHooksCreated = false;
+    // MinHook removes an enabled hook by disabling it first. Only release
+    // our trampoline pointer if removal succeeded. A surviving hook must
+    // continue forwarding to the game without applying a partial guard.
+    const auto remove = [](uintptr_t address, auto& original) {
+        if (!original) { return; }
+        if (MH_RemoveHook(reinterpret_cast<void*>(address)) == MH_OK) {
+            original = nullptr;
+        } else {
+            Log("Camera hook removal failed. Keeping the original call available.");
+        }
+    };
+    remove(kCameraProcess, g_originalCameraProcess);
+    remove(kProcessAimWeapon, g_originalAimWeapon);
 }
 
 } // namespace hff::camera

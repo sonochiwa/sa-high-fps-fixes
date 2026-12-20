@@ -35,21 +35,24 @@ bool PinPluginModule(HINSTANCE instance) {
         != FALSE;
 }
 
-std::string ModulePathWithExtension(const char* extension) {
-    std::array<char, MAX_PATH> path{};
-    const DWORD length = GetModuleFileNameA(g_module, path.data(),
-                                            static_cast<DWORD>(path.size()));
-    if (length == 0 || length >= path.size()) {
+std::wstring ModulePathWithExtension(const wchar_t* extension) {
+    std::wstring result(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(g_module, result.data(),
+                                             static_cast<DWORD>(result.size()));
+    if (length == 0 || length >= result.size()) {
         return {};
     }
-
-    std::string result(path.data(), length);
-    const size_t slash = result.find_last_of("\\/");
-    const size_t dot = result.find_last_of('.');
-    if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
+    result.resize(length);
+    const auto slash = result.find_last_of(L"\\/");
+    const auto dot = result.find_last_of(L'.');
+    if (dot != result.npos && (slash == result.npos || dot > slash)) {
         result.resize(dot);
     }
     result += extension;
+    if (result.size() >= MAX_PATH - 32 && result.compare(0, 4, L"\\\\?\\") != 0) {
+        result = result.compare(0, 2, L"\\\\") == 0
+            ? L"\\\\?\\UNC\\" + result.substr(2) : L"\\\\?\\" + result;
+    }
     return result;
 }
 

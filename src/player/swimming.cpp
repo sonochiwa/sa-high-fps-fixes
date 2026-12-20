@@ -171,7 +171,7 @@ bool InstallSwimPitchRateFix() {
     for (size_t i = 0; i < g_swimPitchPatches.size(); ++i) {
         if (!patches.Track(
                 InstallBranch(g_swimPitchPatches[i], sites[i],
-                              &FrameStepDecayThunk,
+                              &SwimPitchDecayThunk,
                               kExpectedFrameStepDecay.data(), 6, 0xE8),
                 g_swimPitchPatches[i])) {
             Log("Swim pitch rate fix skipped: "

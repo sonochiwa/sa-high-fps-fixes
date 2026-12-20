@@ -1,6 +1,7 @@
 #include "vehicles/doors.h"
 
 #include "core/config.h"
+#include "core/fixes.h"
 #include "core/log.h"
 #include "core/memory.h"
 #include "core/patch.h"
@@ -18,7 +19,11 @@ namespace hff::vehicles {
 namespace {
 
 std::array<SitePatch, 4> g_doorSwingPatches{};
-bool g_swingingDisabled{};
+RawPatch g_chassisLock{};
+bool g_truckDoors{};
+bool g_doors{};
+bool g_chassis{};
+bool g_ladder{};
 
 // `ang` is in st(0), the selected chassis apply rate is in st(1). Contact
 // impulses can feed the same delta once per rendered frame, so normalize this
@@ -41,6 +46,18 @@ __declspec(naked) void DoorForceChassisThunk() {
 __declspec(naked) void DoorDampingFiretruckThunk() {
     __asm {
         fld dword ptr ds:[0x00872314]
+        // The game uses this branch for every door on model 544.
+        // Only the ladder carries DOOR_FLAG_SLOW in bh.
+        pushfd
+        test bh, 1
+        jz normalDoor
+        cmp g_ladder, 0
+        jmp selected
+    normalDoor:
+        cmp g_truckDoors, 0
+    selected:
+        je stock
+        popfd
         fld dword ptr ds:[0x00B7CB5C]
         fdiv g_originalTimeStepValue
         pushfd
@@ -51,6 +68,9 @@ __declspec(naked) void DoorDampingFiretruckThunk() {
         pop edx
         pop ecx
         pop eax
+        popfd
+        jmp kDoorDampingFiretruckReturn
+    stock:
         popfd
         jmp kDoorDampingFiretruckReturn
     }
@@ -79,77 +99,86 @@ __declspec(naked) void DoorDampingOtherThunk() {
 __declspec(naked) void DoorIntegrationThunk() {
     __asm {
         fld dword ptr [esi + 0x14]
+        pushfd
+        // CDoor::Process keeps the spring bit in bp and flags in bx.
+        test bp, bp
+        jnz chassis
+        test bh, 1
+        jnz ladder
+        cmp g_doors, 0
+        je stock
+        cmp g_truckDoors, 0
+        jne scaleAngle
+        cmp word ptr [edi + 0x22], 544
+        je stock
+        jmp scaleAngle
+    chassis:
+        cmp g_chassis, 0
+        jmp selected
+    ladder:
+        cmp g_ladder, 0
+    selected:
+        je stock
+    scaleAngle:
         fmul dword ptr ds:[0x00B7CB5C]
         fdiv g_originalTimeStepValue
+    stock:
+        popfd
         mov ecx, ebx
         jmp kDoorIntegrationReturn
     }
 }
 
-void TryDisableSwingingCompletely() {
-    __try {
-        if (NearlyEqual(*reinterpret_cast<const float*>(kDoorApplyRateChassis),
-                        kStockDoorApplyRateChassis)
-            && WriteProtectedGameFloat(kDoorApplyRateChassis, 0.0f)) {
-            g_swingingDisabled = true;
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
+bool EnsureIntegration() {
+    auto& site = g_doorSwingPatches[3];
+    return site.installed || InstallJump(site, kDoorIntegration, &DoorIntegrationThunk,
+                                         kExpectedDoorIntegration);
+}
+
+bool EnsureTruckDamping() {
+    auto& site = g_doorSwingPatches[1];
+    return site.installed || InstallJump(site, kDoorDampingFiretruck, &DoorDampingFiretruckThunk,
+                                         kExpectedDoorDampingFiretruck);
 }
 
 } // namespace
 
 bool InstallDoorSwingFix() {
-    PatchSet patches("Door swing fix");
-    struct Site {
-        uintptr_t address;
-        const void* thunk;
-        const uint8_t* expected;
-        size_t size;
-    };
-    const std::array<Site, 4> sites{{
-        {kDoorForceChassis, &DoorForceChassisThunk,
-         kExpectedDoorForceChassis.data(), kExpectedDoorForceChassis.size()},
-        {kDoorDampingFiretruck, &DoorDampingFiretruckThunk,
-         kExpectedDoorDampingFiretruck.data(),
-         kExpectedDoorDampingFiretruck.size()},
-        {kDoorDampingOther, &DoorDampingOtherThunk,
-         kExpectedDoorDampingOther.data(), kExpectedDoorDampingOther.size()},
-        {kDoorIntegration, &DoorIntegrationThunk,
-         kExpectedDoorIntegration.data(), kExpectedDoorIntegration.size()},
-    }};
-
-    for (size_t i = 0; i < sites.size(); ++i) {
-        const Site& site = sites[i];
-        if (!patches.Track(
-                InstallBranch(g_doorSwingPatches[i], site.address, site.thunk,
-                              site.expected, site.size, 0xE9),
-                g_doorSwingPatches[i])) {
-            Log("Door swing fix skipped: CDoor::Process bytes do not match "
-                "GTA SA 1.0 US.");
-            return false;
-        }
+    if (!EnsureIntegration() || !InstallJump(g_doorSwingPatches[2], kDoorDampingOther,
+                                             &DoorDampingOtherThunk, kExpectedDoorDampingOther)) {
+        return false;
     }
-
-    if (ReadSetting("vehicles", "disableSwingingCompletely", false)) {
-        TryDisableSwingingCompletely();
+    g_truckDoors = EnsureTruckDamping();
+    g_doors = true;
+    if (!g_truckDoors) {
+        CountPartial();
+        Log("Door swing active except on the fire truck. Shared damping site unavailable.");
     }
-
-    patches.Commit();
-    Log(g_swingingDisabled
-            ? "Installed timestep-scaled door and firetruck ladder physics "
-              "with chassis sway disabled."
-            : "Installed timestep-scaled door, swinging chassis and "
-              "firetruck ladder physics.");
     return true;
 }
 
-void RestoreDoorSwinging() {
-    if (g_swingingDisabled) {
-        WriteProtectedGameFloat(kDoorApplyRateChassis,
-                                kStockDoorApplyRateChassis);
-        g_swingingDisabled = false;
+bool InstallChassisSwingFix() {
+    if (!EnsureIntegration() || !InstallJump(g_doorSwingPatches[0], kDoorForceChassis,
+                                             &DoorForceChassisThunk, kExpectedDoorForceChassis)) {
+        return false;
     }
+    g_chassis = true;
+    if (!ReadSetting("equipment", "chassisSwing", true)) {
+        constexpr float zero = 0.0f;
+        if (!MemoryMatchesRaw(kDoorApplyRateChassis,
+                              reinterpret_cast<const uint8_t*>(&kStockDoorApplyRateChassis), sizeof(float))
+            || !InstallRawPatch(g_chassisLock, kDoorApplyRateChassis,
+                                reinterpret_cast<const uint8_t*>(&zero), sizeof(float))) {
+            Log("Chassis correction active, but chassisSwing=false could not be applied.");
+            CountPartial();
+        }
+    }
+    return true;
+}
+
+bool InstallLadderSwingFix() {
+    g_ladder = EnsureIntegration() && EnsureTruckDamping();
+    return g_ladder;
 }
 
 } // namespace hff::vehicles

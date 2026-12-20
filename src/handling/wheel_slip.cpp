@@ -15,6 +15,10 @@ namespace hff::handling {
 
 namespace {
 
+float __cdecl CarSlipRatio() {
+    return ReferenceRatio(Mechanic::carWheelSlip);
+}
+
 std::array<SitePatch, 2> g_wheelSlipPatches{};
 SitePatch g_bikeSlipPatch{};
 
@@ -31,7 +35,7 @@ float __cdecl BikeSlipScale(const uint8_t* bike, const float* point, int wheels)
         || *reinterpret_cast<const int32_t*>(bike + kVehicleSubClass) != kVehicleSubClassBike) {
         return 1.0f;
     }
-    const float ratio = TimeStepRatio();
+    const float ratio = ReferenceRatio(Mechanic::bikeHandbrakeSlip);
     if (!(ratio > 0.0f && ratio < 1.0f)) {
         return 1.0f;
     }
@@ -83,7 +87,7 @@ __declspec(naked) void WheelSlipRightThunk() {
         push eax
         push ecx
         push edx
-        call TimeStepRatio
+        call CarSlipRatio
         pop edx
         pop ecx
         pop eax
@@ -107,7 +111,7 @@ __declspec(naked) void WheelSlipCoastThunk() {
         push eax
         push ecx
         push edx
-        call TimeStepRatio
+        call CarSlipRatio
         pop edx
         pop ecx
         pop eax
@@ -134,11 +138,16 @@ bool InstallWheelSlipRateFix() {
     }
     patches.Commit();
     Log("Installed car wheel slip weighed per original frame.");
+    return true;
+}
+
+bool InstallBikeHandbrakeSlipFix() {
     if (InstallJump(g_bikeSlipPatch, kBikeLateralSlip, &BikeLateralSlipThunk,
                     kExpectedBikeLateralSlip)) {
         Log("Installed motorcycle front tyre slip correction under handbraking.");
     } else {
         Log("Motorcycle handbrake correction skipped: unexpected ProcessBikeWheel code.");
+        return false;
     }
     return true;
 }

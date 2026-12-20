@@ -50,4 +50,48 @@ __declspec(naked) void FrameStepDecayThunk() {
     }
 }
 
+static float __cdecl BmxSprintRatio() {
+    return FrameCorrectionRatio(Mechanic::bmxSprintLean);
+}
+
+__declspec(naked) void BmxSprintDecayThunk() {
+    __asm {
+        fld dword ptr ds:[0x00858EF0]
+        pushfd
+        push eax
+        push ecx
+        push edx
+        call BmxSprintRatio
+        call kPow
+        pop edx
+        pop ecx
+        pop eax
+        popfd
+        fmulp st(1), st
+        ret
+    }
+}
+
+static float __cdecl SwimPitchRatio() {
+    return FrameCorrectionRatio(Mechanic::swimPitchRate);
+}
+
+__declspec(naked) void SwimPitchDecayThunk() {
+    __asm {
+        fld dword ptr ds:[0x00858EF0]
+        pushfd
+        push eax
+        push ecx
+        push edx
+        call SwimPitchRatio
+        call kPow
+        pop edx
+        pop ecx
+        pop eax
+        popfd
+        fmulp st(1), st
+        ret
+    }
+}
+
 } // namespace hff

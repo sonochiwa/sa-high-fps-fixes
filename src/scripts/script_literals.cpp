@@ -336,7 +336,7 @@ bool InstallLiteralSet(ScriptLiteralSet& set) {
     if (!InstallFrameHook(set.fixName)) {
         return false;
     }
-    AddFrameCallback(&UpdateScriptLiterals);
+    if (!AddFrameCallback(&UpdateScriptLiterals)) { return false; }
     set.enabled = true;
     return true;
 }
@@ -344,12 +344,7 @@ bool InstallLiteralSet(ScriptLiteralSet& set) {
 } // namespace
 
 bool InstallParachuteFlightFix() {
-    int target = ReadNumber("player", "parachuteResponseFps", 30);
-    if (target < 30 || target > 120) {
-        AddConfigWarning("player", "parachuteResponseFps",
-                         "must be between 30 and 120; using 30.");
-        target = 30;
-    }
+    const int target = TargetFPS(Mechanic::parachuteFlight);
     g_parachuteRate = static_cast<float>(target) / 30.0f;
     if (!InstallLiteralSet(g_literalSets[0])) {
         return false;

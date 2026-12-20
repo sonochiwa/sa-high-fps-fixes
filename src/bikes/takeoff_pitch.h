@@ -2,6 +2,7 @@
 
 namespace hff::bikes {
 
-bool InstallBikePitchExperiment();
+bool InstallBikeTakeoffPitch();
+bool InstallAirbornePitchDamping(float strength);
 
 } // namespace hff::bikes

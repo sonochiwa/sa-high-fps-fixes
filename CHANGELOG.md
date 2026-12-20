@@ -1,17 +1,62 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
-- Extended `wheelSlipRate` to motorcycle handbrake turns. At high frame
+**Upgrading from 1.x or a preview?** Back up your settings and replace both
+`HighFpsFixes.asi` and `HighFpsFixes.ini`. Reapply custom settings manually.
+The new format has no automatic migration. For Russian or Brazilian Portuguese,
+use the INI from `locales/ru` or `locales/pt-BR` beside the ASI.
+
+- Install fixes on the game thread and report pending and partial installs
+  separately in the log. Preserve changes made by other mods during rollback.
+- Avoid restoring a displaced hook when adjacent code has changed.
+- Respect external FPS limit changes during missions and cutscenes.
+- Read configuration and write logs through Unicode paths.
+- Index active scripts once per script update and use a compile-time timer
+  index for the 118 frame-time conversion sites.
+
+- Added Russian and Brazilian Portuguese versions of the configuration file.
+- Merged 21 physics switches and their rate settings into single keys.
+  Choose `off`, `inherit` or an individual FPS in `[physics]`. The new
+  `targetFPS` applies to the twelve entries set to `inherit` by default.
+- Added individual references for burnout, helicopter rotor acceleration,
+  Skimmer water resistance, both BMX rider lean animations and underwater
+  pitch response, plus free car wheel spin. These seven, airborne rotation and parachute flight keep
+  their 30 FPS reference until changed.
+- Grouped vehicle switches by function. `aiCarWheelSpin` affects simplified
+  AI cars and `boatPropellerCoastMs` affects boats left without control.
+- Added response times for wheel settling, boat propeller coast and engine
+  audio. Split front and rear bike wheel corrections, door swing, chassis
+  sway and ladder movement into separate switches.
+- Use the full 32-bit game limit for permanent and temporary caps (20–1000 FPS).
+- Handling references accept 30–1000 FPS. Parachute response accepts 30–120.
+- Grouped settings in a single `HighFpsFixes.ini` with section instructions
+  and a description beside each option. Replace the ASI and INI together.
+  Existing files are never converted or overwritten by the plugin.
+- Use the last value when an INI key is repeated in the same section.
+- Apply the lowest active frame limit when several cases overlap.
+- Use `true` and `false` for switches and percentages for correction strength.
+  Use `off` to disable a frame limit and `inherit` to follow
+  `targetFPS`. Invalid entries are reported with the file and setting name.
+- Split steering by vehicle type, car and motorcycle slip, and ground
+  and airborne rotation. Ground, air and aircraft have separate strengths.
+- Lowered the indoor mission, cutscene and menu defaults from 200 to 60 FPS.
+
+- Fixed `fpsLimit` being ignored with older versions of GTASA.WidescreenFix
+  that leave the game's frame limiter in place.
+- Fixed damaged plane engines losing too little thrust at high frame rates.
+- Reduced the extra roll after releasing a plane's controls and the extra
+  pitch of airborne motorcycles and bicycles.
+- Restored the first push when a pedestrian makes contact with a vehicle.
+- Added `bikeHandbrakeSlip` for motorcycle handbrake turns. At high frame
   rates the front tyre turned the bike too quickly at the start of a slide.
-
-- Extended `turnAirResistance` to airborne cars, motorcycles, bicycles,
+- Added `airborneRotation` for airborne cars, motorcycles, bicycles,
   quads and monster trucks. Cars now retain enough rotation to finish a
   barrel roll or roll back onto their wheels after a roof impact.
 - Added `roofRocking` to restore steering response when the player's car
   rests on its roof.
 - Fixed motorcycles and bicycles hanging in the air when dropped from
-  rest with `restThreshold` enabled.
+  rest with `vehicleRestDetection` enabled.
 - Extended `fireSpread` to the delay before a patch of ground can burn again.
 - Added `pickupTimers` to keep the original 200 ms pickup windows.
 - Added `birdSpawns`, `groupCalls` and `policeChecks` to restore the intervals

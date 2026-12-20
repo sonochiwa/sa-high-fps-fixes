@@ -14,26 +14,28 @@ struct SitePatch {
     // The branch and padding this plugin wrote, so the guard can tell a site
     // that still holds the patch from one another plugin has written over.
     std::array<uint8_t, 48> written{};
-    // The bytes that followed the site when it was patched. A foreign patch
-    // that is longer than this one leaves its NOP padding over them, and they
-    // are what the guard puts back.
+    // A changed boundary makes a later takeover ambiguous. Never repair
+    // memory outside the range owned by this patch.
+    bool tailReadable{};
     std::array<uint8_t, 16> tail{};
     size_t size{};
     uint8_t reasserted{};
     // `GetTickCount` of the last time the guard put the patch back.
-    uint32_t reassertedAt{};
+    uint64_t reassertedAt{};
     bool installed{};
 };
 
 struct BytePatch {
     uintptr_t address{};
     uint8_t original{};
+    uint8_t written{};
     bool installed{};
 };
 
 struct RawPatch {
     uintptr_t address{};
     std::array<uint8_t, 8> original{};
+    std::array<uint8_t, 8> written{};
     size_t size{};
     bool installed{};
 };
@@ -41,6 +43,7 @@ struct RawPatch {
 struct DetourPatch {
     uintptr_t address{};
     std::array<uint8_t, 16> original{};
+    std::array<uint8_t, 16> written{};
     size_t size{};
     void* gateway{};
     bool installed{};

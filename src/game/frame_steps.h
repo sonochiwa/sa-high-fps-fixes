@@ -8,5 +8,7 @@ namespace hff {
 void FrameStepDecrementThunk();
 void FrameStepIncrementThunk();
 void FrameStepDecayThunk();
+void BmxSprintDecayThunk();
+void SwimPitchDecayThunk();
 
 } // namespace hff

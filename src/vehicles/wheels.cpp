@@ -1,11 +1,11 @@
 #include "vehicles/wheels.h"
 
+#include "core/config.h"
 #include "core/log.h"
 #include "core/memory.h"
 #include "core/patch.h"
 #include "core/timestep.h"
 #include "game/addresses.h"
-#include "game/frame_steps.h"
 #include "game/sites/wheels.h"
 
 #include <algorithm>
@@ -24,21 +24,80 @@ std::array<SitePatch, 6> g_wheelSpinPatches{};
 std::array<SitePatch, 6> g_wheelSettlePatches{};
 
 float __cdecl GetFrameIndependentWheelFriction() {
-    return ReadGameFloat(kWheelFriction, 0.9f) * TimeStepRatio();
+    return ReadGameFloat(kWheelFriction, 0.9f) * ReferenceRatio(Mechanic::wheelFriction);
 }
 
-float __cdecl GetBurnoutWheelSpeed() {
-    return ReadGameFloat(kBurnoutConstant, 3000.0f) * TimeStepRatio();
+float __cdecl GetBurnoutSteerConstant() {
+    return ReadGameFloat(kBurnoutConstant, 3000.0f) * FrameCorrectionRatio(Mechanic::burnout);
 }
+
+float __cdecl WheelSpinRatio() {
+    return FrameCorrectionRatio(Mechanic::wheelSpin);
+}
+
+__declspec(naked) void WheelSpinDecrementThunk() {
+    __asm {
+        fld dword ptr ds:[0x00858B1C]
+        pushfd
+        push eax
+        push ecx
+        push edx
+        call WheelSpinRatio
+        pop edx
+        pop ecx
+        pop eax
+        popfd
+        fmulp st(1), st
+        fsubp st(1), st
+        ret
+    }
+}
+
+__declspec(naked) void WheelSpinIncrementThunk() {
+    __asm {
+        fld dword ptr ds:[0x00858C28]
+        pushfd
+        push eax
+        push ecx
+        push edx
+        call WheelSpinRatio
+        pop edx
+        pop ecx
+        pop eax
+        popfd
+        fmulp st(1), st
+        faddp st(1), st
+        ret
+    }
+}
+
+__declspec(naked) void WheelSpinDecayThunk() {
+    __asm {
+        fld dword ptr ds:[0x00858EF0]
+        pushfd
+        push eax
+        push ecx
+        push edx
+        call WheelSpinRatio
+        call kPow
+        pop edx
+        pop ecx
+        pop eax
+        popfd
+        fmulp st(1), st
+        ret
+    }
+}
+
+float g_settleScale = 1.0f;
 
 // A lerp weight, so what has to hold across frames is the fraction of the gap
 // left over: `1 - weight` per original frame becomes `(1 - weight)` raised to
-// the timestep ratio per rendered frame. The ratio is capped at one so 30 FPS
-// and below keep the stock weight exactly.
+// the timestep ratio per rendered frame. Cap the stock step before applying the selected duration.
 float __cdecl GetWheelSettleWeight() {
     const float weight = ReadGameFloat(kWheelSettleConstant, 0.75f);
-    const float ratio = std::min(TimeStepRatio(), 1.0f);
-    if (!(weight > 0.0f) || weight >= 1.0f || ratio >= 1.0f) {
+    const float ratio = std::min(TimeStepRatio(), 1.0f) * g_settleScale;
+    if (!(weight > 0.0f) || weight >= 1.0f || ratio == 1.0f) {
         return weight;
     }
     return 1.0f - std::pow(1.0f - weight, ratio);
@@ -163,7 +222,7 @@ __declspec(naked) void BurnoutThunk() {
         push eax
         push ecx
         push edx
-        call GetBurnoutWheelSpeed
+        call GetBurnoutSteerConstant
         pop edx
         pop ecx
         pop eax
@@ -237,7 +296,7 @@ bool InstallBurnoutFix() {
         Log("Burnout fix skipped: executable bytes do not match GTA SA 1.0 US.");
         return false;
     }
-    Log("Installed frame-independent burnout wheel speed.");
+    Log("Installed frame-independent burnout steering force.");
     return true;
 }
 
@@ -250,17 +309,17 @@ bool InstallWheelSpinFix() {
         const uint8_t* expected;
     };
     const Site sites[] = {
-        {&g_wheelSpinPatches[0], kWheelSpinDecelLeft, &FrameStepDecrementThunk,
+        {&g_wheelSpinPatches[0], kWheelSpinDecelLeft, &WheelSpinDecrementThunk,
          kExpectedFrameStepDecrement.data()},
-        {&g_wheelSpinPatches[1], kWheelSpinDecelRight, &FrameStepDecrementThunk,
+        {&g_wheelSpinPatches[1], kWheelSpinDecelRight, &WheelSpinDecrementThunk,
          kExpectedFrameStepDecrement.data()},
-        {&g_wheelSpinPatches[2], kWheelSpinAccelLeft, &FrameStepIncrementThunk,
+        {&g_wheelSpinPatches[2], kWheelSpinAccelLeft, &WheelSpinIncrementThunk,
          kExpectedFrameStepIncrement.data()},
-        {&g_wheelSpinPatches[3], kWheelSpinAccelRight, &FrameStepIncrementThunk,
+        {&g_wheelSpinPatches[3], kWheelSpinAccelRight, &WheelSpinIncrementThunk,
          kExpectedFrameStepIncrement.data()},
-        {&g_wheelSpinPatches[4], kWheelSpinDampLeft, &FrameStepDecayThunk,
+        {&g_wheelSpinPatches[4], kWheelSpinDampLeft, &WheelSpinDecayThunk,
          kExpectedFrameStepDecay.data()},
-        {&g_wheelSpinPatches[5], kWheelSpinDampRight, &FrameStepDecayThunk,
+        {&g_wheelSpinPatches[5], kWheelSpinDampRight, &WheelSpinDecayThunk,
          kExpectedFrameStepDecay.data()}
     };
 
@@ -280,6 +339,8 @@ bool InstallWheelSpinFix() {
 }
 
 bool InstallWheelSettleFix() {
+    // At 30 Hz a 0.75 weight closes 90% of the gap in about 55 ms.
+    g_settleScale = 55.0f / ReadNumber("response", "wheelSettleMs", 55);
     PatchSet patches("Wheel settle fix");
     const uintptr_t sites[] = {
         kWheelSettleBikeA, kWheelSettleBikeB,

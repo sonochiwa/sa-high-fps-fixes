@@ -30,9 +30,7 @@ __declspec(naked) void BikeWheelPitchIntegrateThunk() {
     }
 }
 
-} // namespace
-
-bool InstallBikeWheelSpinFix() {
+bool InstallWheelSites(size_t start, size_t end) {
     PatchSet patches("Bike wheel spin fix");
     struct Site {
         uintptr_t address;
@@ -51,7 +49,7 @@ bool InstallBikeWheelSpinFix() {
         {kBikeRearWheelSpeedAccel, &FrameStepIncrementThunk,
          kExpectedFrameStepIncrement.data()},
     };
-    for (size_t i = 0; i < g_bikeWheelSpinPatches.size(); ++i) {
+    for (size_t i = start; i < end; ++i) {
         if (!patches.Track(
                 InstallBranch(g_bikeWheelSpinPatches[i], sites[i].address,
                               sites[i].thunk, sites[i].expected, 6, 0xE8),
@@ -62,8 +60,18 @@ bool InstallBikeWheelSpinFix() {
         }
     }
     patches.Commit();
-    Log("Installed a timestep-scaled bike front wheel spin.");
+    Log(start == 0 ? "Installed bike front wheel spin." : "Installed bike rear wheel speed correction.");
     return true;
+}
+
+} // namespace
+
+bool InstallBikeWheelSpinFix() {
+    return InstallWheelSites(0, 3);
+}
+
+bool InstallBikeRearWheelFix() {
+    return InstallWheelSites(3, g_bikeWheelSpinPatches.size());
 }
 
 } // namespace hff::bikes

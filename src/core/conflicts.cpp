@@ -102,7 +102,7 @@ std::string ModuleNameForAddress(uintptr_t address) {
 // Runs on the game thread, so no code can be executing at the site while it
 // is rewritten.
 void ReassertSite(SitePatch& patch) {
-    const uint32_t now = GetTickCount();
+    const uint64_t now = GetTickCount64();
     if (patch.reasserted > kSiteReassertLimit) {
         if (now - patch.reassertedAt < kSiteReassertRearmMs) {
             return;
@@ -133,7 +133,7 @@ void ReassertSite(SitePatch& patch) {
     if (!branchIntact && !restored) {
         foreign = AnalyzeForeignBranch(patch.address, patch.written.data(),
                                        patch.size);
-        if (!foreign.found) {
+        if (!foreign.found || foreign.mayOverrun) {
             char line[160];
             std::snprintf(line, sizeof(line),
                           "Conflicting hook: 0x%08X was modified in a way this "
@@ -146,25 +146,19 @@ void ReassertSite(SitePatch& patch) {
         }
     }
 
-    if (!WriteBytes(patch.address, patch.written.data(), patch.size)) {
+    // Even an exact restoration inside the span can hide a longer
+    // replacement. Refuse before writing, including for intact branches.
+    if (!patch.tailReadable || !MemoryMatches(patch.address + patch.size, patch.tail)) {
+        Log("Conflicting hook: adjacent bytes changed or unreadable. Leaving site alone.");
+        patch.reasserted = kSiteReassertLimit + 1;
+        patch.reassertedAt = now;
         return;
     }
-    if (foreign.mayOverrun) {
-        // The foreign padding ran past this span. Put back the bytes it
-        // replaced, stopping at the first one that was not padded over.
-        std::array<uint8_t, 16> after{};
-        if (CopyMemoryForDiagnostics(patch.address + patch.size, after.data(),
-                                     after.size())) {
-            size_t count = 0;
-            while (count < after.size() && after[count] == 0x90
-                   && patch.tail[count] != 0x90) {
-                ++count;
-            }
-            if (count != 0) {
-                WriteBytes(patch.address + patch.size, patch.tail.data(),
-                           count);
-            }
-        }
+    if (!WriteBytes(patch.address, patch.written.data(), patch.size)) {
+        patch.reasserted = kSiteReassertLimit + 1;
+        patch.reassertedAt = now;
+        Log("Conflicting hook: write failed. Pausing retries.");
+        return;
     }
     ++patch.reasserted;
     patch.reassertedAt = now;

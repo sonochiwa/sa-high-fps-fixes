@@ -17,16 +17,19 @@ namespace {
 SitePatch g_bmxSprintLeanPatch{};
 std::array<SitePatch, 4> g_bmxLeanPatches{};
 
+float __cdecl LeanRatio() {
+    return FrameCorrectionRatio(Mechanic::bmxLeanSettle);
+}
+
 // The base, the writable `0.95`, is already in st(0) when these run. The
 // registers `_CIpow` writes are kept across it.
 __declspec(naked) void BmxLeanLeftDecayThunk() {
     __asm {
-        fld dword ptr ds:[0x00B7CB5C]
-        fdiv g_originalTimeStepValue
         pushfd
         push eax
         push ecx
         push edx
+        call LeanRatio
         call kPow
         pop edx
         pop ecx
@@ -39,12 +42,11 @@ __declspec(naked) void BmxLeanLeftDecayThunk() {
 
 __declspec(naked) void BmxLeanFwdDecayThunk() {
     __asm {
-        fld dword ptr ds:[0x00B7CB5C]
-        fdiv g_originalTimeStepValue
         pushfd
         push eax
         push ecx
         push edx
+        call LeanRatio
         call kPow
         pop edx
         pop ecx
@@ -59,7 +61,7 @@ __declspec(naked) void BmxLeanFwdDecayThunk() {
 
 bool InstallBmxSprintLeanFix() {
     if (!InstallBranch(g_bmxSprintLeanPatch, kBmxSprintLeanDecay,
-                       &FrameStepDecayThunk, kExpectedFrameStepDecay.data(), 6,
+                       &BmxSprintDecayThunk, kExpectedFrameStepDecay.data(), 6,
                        0xE8)) {
         Log("BMX sprint lean fix skipped: CBmx::ProcessControl bytes do not "
             "match GTA SA 1.0 US.");

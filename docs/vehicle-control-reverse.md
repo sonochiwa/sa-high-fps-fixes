@@ -217,6 +217,22 @@ turn more freely than they ever did at 30 FPS: the "amplified flight
 physics" of 0.9.x. `aircraftTurnResistance` corrects both together, which is
 why aircraft have a switch of their own rather than the car fix.
 
+On the roll axis, the speed in the denominator already includes the
+current frame's torque. A shorter frame adds less torque before the
+squared speed is sampled. At `0x6DAA69` the fix estimates the speed
+before damping over a full original frame, using the same multiplier
+as the game at `[esp+10h]`. In the stunt plane test, the roll over the
+second after release went from 104.26° to 98.70° at 300 FPS, against
+96.02° at 30 FPS. During input it went from 119.03° to 116.33°,
+against 119.47°.
+
+`CPlane::ProcessControlInputs` overwrites the throttle at `0x6CB31B`.
+The damaged engine subtracts a fluctuating amount from that fresh value
+at `0x6CBA8F`. Scaling the amount by the current timestep leaves almost
+full throttle at high FPS. Using the original timestep for the offset
+keeps the damaged stunt plane at 95.4 km/h two seconds into the test
+at both 30 and 300 FPS.
+
 `CPlane::ProcessControl` `0x6C9260`, `CPlane::ProcessFlyingCarStuff`
 `0x6CB7C0` (12 timestep uses, three `FlyingControl` calls, no velocity
 writes), `CHeli::ProcessFlyingCarStuff` `0x6C4E60` (rotor, covered by
@@ -231,14 +247,14 @@ remaining state writes in the function, from a full scan of every
 | Site | Field | Shape | Verdict |
 | --- | --- | --- | --- |
 | `0x6B9B70`–`0x6B9B82` | `BarSteerAngle` | riderless bike on stand: `+= ts · 1°` toward 20° | rate, clean |
-| `0x6B9B90`–`0x6B9C2F` | `DesiredLeanAngle`, `LeanAngle` | riderless: `pow(0.97, ts)` blend toward the ground lean | decay, clean (`bikeLeanTarget` territory) |
+| `0x6B9B90`–`0x6B9C2F` | `DesiredLeanAngle`, `LeanAngle` | riderless: `pow(0.97, ts)` blend toward the ground lean | decay, clean (`bikeIdleBalance` territory) |
 | `0x6B9C82`–`0x6B9CB5` | `m_fSteerAngle` | riderless: `±ts · 0.5°` toward centre, capped at ±25° | rate, clean |
 | `0x6B9D51` | `m_fAirResistance` | ×0.85 / ×0.6 while the rider leans forward (a state, rewritten each frame from handling) | not a decay |
 | `0x6BAA1E`–`0x6BAA30` | `BarSteerAngle` | crashed/knocked-off: `+= ts · 1.5°` | rate, clean |
 | `0x6BAA6C`–`0x6BAA83` | `BarSteerAngle` | stationary, no steer input: `*= pow(0.96, ts)` | decay, clean |
 | `0x6BAA88`–`0x6BAC1C` | `BarSteerAngle` | `= m_fSteerAngle · min(1, asin(min(1, adhesion·fSpeedSteer·traction·4 / v²)) / lock)`, doubled when steer and lean agree, `fSlipSteer` on loose surfaces | no timestep, the bike's version of the car limiter | clean |
-| `0x6BAC77`–`0x6BAC8F` | `m_aWheelAngularVelocity[0]`, pitch | both wheels off the ground: `*= 0.95` per frame | decay without timestep | cosmetic (wheel spin), already the `bikeWheelSpin` family |
-| `0x6BB99A`–`0x6BBBAD` | `DesiredLeanAngle`, `LeanAngle` | lean target from lateral acceleration (`bikeLeanTarget` site) | covered | — |
+| `0x6BAC77`–`0x6BAC8F` | `m_aWheelAngularVelocity[0]`, pitch | both wheels off the ground: `*= 0.95` per frame | decay without timestep | cosmetic (wheel spin), already the `bikeFrontWheelSpin` family |
+| `0x6BB99A`–`0x6BBBAD` | `DesiredLeanAngle`, `LeanAngle` | lean target from lateral acceleration (`bikeIdleBalance` site) | covered | — |
 | `0x6BC66F`–`0x6BC681` | `LeanAngle` | rider lean follows bar steer, `· ts` | rate, clean |
 
 So on a bike, as on a car, the only yaw-side decay without a timestep is the
@@ -308,6 +324,12 @@ initial yaw rate, each vehicle turned 86.1° at 30 FPS and 31.5° at
 turn to 86.5°. These tests isolate airborne motion from ramp contact.
 The bike takeoff correction still applies at the wheel impulse.
 
+At `0x6B95E7` the base of the pitch decay depends on the square of the
+current angular speed. Each short step samples a slower spin, weakening
+the total damping. While all four suspension lines are clear, the local
+rider's bike samples that decay once per original frame, beginning on
+takeoff. The other axes and position still update every rendered frame.
+
 ## Non-findings
 
 Checked and cleared, so nobody re-audits them:
@@ -340,7 +362,7 @@ frame that `bAudioChangingGear` is set. The audio entity sets the flag from
 `LoopFrameCnt` (`0x8CBCC0`, 10) frames have passed since the last time,
 so above 30 FPS the kick repeats every eleventh frame for as long as the
 sound sits at its end: seven to nine pitches of 21 degrees a second with
-the front wheels lifting. `gearChangeKick` rewrites the counter each frame
+the front wheels lifting. `gearShiftKick` rewrites the counter each frame
 to the number of frames that make up ten original ones.
 
 ### Wheel slip budget
@@ -350,7 +372,7 @@ to the number of frames that make up ten original ones.
 (`0x6D6D2C`) and the off-throttle longitudinal slip (`0x6D6E3B`) as plain
 velocities. Above 30 FPS a cornering tyre exceeds the shrunken budget on
 every frame, is classed as skidding and loses `fTractionLoss` for the whole
-corner. `wheelSlipRate` multiplies both velocities by `ratio` where they are
+corner. `carWheelSlip` multiplies both velocities by `ratio` where they are
 formed. This also covers the off-throttle comparison discussed in the
 earlier audit.
 
@@ -361,7 +383,7 @@ speed divided by the wheel count. With the handbrake on and both wheels
 down, the front tyre steers the slide. Scaling both slip components as
 on a car understeered the NRG-500, including in turns without the brake.
 
-`wheelSlipRate` adjusts only the front lateral term under handbraking.
+`bikeHandbrakeSlip` adjusts only the front lateral term under handbraking.
 Let `a` be the contact point's projection along the bike, `z` its vertical
 offset, and `I` and `m` the turn mass and mass. Translation and yaw together
 cancel approximately `k = (1 + a² / (I/m + a² + z²)) / wheelsOnGround`
@@ -399,7 +421,7 @@ scaled by `1 − compression`, so the smaller weight transfer left the yaw
 rate 3–7% short in every slide, and it was the last systematic difference.
 Stock at 960 FPS, for scale: roll 0.71°, yaw 23°/s against 95 at 30 FPS.
 
-`suspensionLoadLean` reproduces the bite. `CPhysical::ProcessControl`
+`suspensionBodyLean` reproduces the bite. `CPhysical::ProcessControl`
 (`0x5485E0`) is wrapped to record the entity's move and turn speed at the
 start of its frame; the damper wrapper then removes, before the stock
 arithmetic, `d30 − d` of the axial speed change the frame has made so far
@@ -416,28 +438,30 @@ FPS the two fractions are equal and nothing is added.
 `CBike::ProcessControl` tests all three speed components against 0.005
 before clearing motion. From rest, gravity contributes only 0.00133 per
 frame at 300 FPS. The bike loses the entire increment on every frame.
-`restThreshold` scales the vertical component for the comparison at
+`vehicleRestDetection` scales the vertical component for the comparison at
 `0x6BC129` when no wheel has contact and the timestep is shorter than
 the 30 FPS step. The stored velocity and horizontal comparisons stay
 unchanged. Both the NRG-500 and BMX now fall about ten metres in the
 first second with no throttle.
 
-## The fix, as shipped in 1.3.0
+## Handling references in 2.0.0
 
-Every switch derives from a site above. Sites live in
-`src/modules/vehicle_control_addresses.h`, the factor and gain functions in
-`src/modules/vehicles.cpp`, the installers in
-`src/modules/installers/vehicle_control_installers.cpp`.
+Sites are under `src/game/sites`, with the handlers in `src/handling`.
+The measurements above describe the original 30 FPS preset. Each adjustable
+mechanic uses `ref = 50 / FPS` and `ratio = min(ts / ref, 1)`.
+The gear change kick uses its own original 30 FPS ratio. A vehicle with at
+least one contact uses ground damping. A trailer in the air keeps stock
+damping. Boats and aircraft use their own settings throughout.
 
 | Switch | Site | Change |
 |---|---|---|
-| `turnAirResistance` (+`Strength`) | `0x544D29` | `0.99` per frame → `pow(0.99, 1 + (ratio − 1) · strength)` for cars, bikes, quads and monster trucks even without wheel contact. Trailers require wheel contact. Aircraft and boats have separate switches. |
-| `steerInputRate` | `0x6AD864`, `0x6AD925`, `0x6BE4A7`, `0x6BE5F8` | `· ts · k` → `· (1 − pow(1 − k · (50/30), ratio))` |
-| `gearChangeInertia` | `0x6D087E`, `0x6D08E4` | engine inertia delta `· 1/ratio`; smoother `0.85` → `pow(0.85, ratio)` |
-| `gearChangeKick` | `0x8CBCC0` | `LoopFrameCnt` rewritten each frame to `round(10 / ratio)` |
-| `suspensionDampingLimit` | `0x543E90` | damping level rewritten so the per-frame removal equals the capped 30 FPS removal spread over the frame |
-| `suspensionLoadLean` | `0x5485E0`, `0x543E90` | the damper's 30 FPS bite of the frame's own spring change, see above |
-| `wheelSlipRate` | `0x6D6D2C`, `0x6D6E3B`, `0x6D74F1` | car lateral and off-throttle longitudinal slip `· ratio`, motorcycle front lateral slip during handbraking as above |
+| `groundRotation / airborneRotation` (+`Strength`) | `0x544D29` | `0.99` per frame → `pow(0.99, 1 + (ratio − 1) · strength)` for cars, bikes, quads and monster trucks even without wheel contact. Trailers require wheel contact. Aircraft and boats have separate switches. |
+| `carSteering / bikeSteering` | `0x6AD864`, `0x6AD925`, `0x6BE4A7`, `0x6BE5F8` | `· ts · k` → `· (1 − pow(1 − k · ref, ratio))` |
+| `gearShiftInertia` | `0x6D087E`, `0x6D08E4` | engine inertia delta `· 1/ratio`; smoother `0.85` → `pow(0.85, ratio)` |
+| `gearShiftKick` | `0x8CBCC0` | `LoopFrameCnt` rewritten each frame to `round(10 / ratio)` |
+| `suspensionDamping` | `0x543E90` | damping level rewritten so the per-frame removal equals the capped reference removal spread over the frame |
+| `suspensionBodyLean` | `0x5485E0`, `0x543E90` | the damper's 30 FPS bite of the frame's own spring change, see above |
+| `carWheelSlip / bikeHandbrakeSlip` | `0x6D6D2C`, `0x6D6E3B`, `0x6D74F1` | car lateral and off-throttle longitudinal slip `· ratio`, motorcycle front lateral slip during handbraking as above |
 
 All of them are exact no-ops at 30 FPS: every factor is `1`, every
 fraction equals the stock one and every counter equals its stock value when

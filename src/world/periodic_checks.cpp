@@ -40,7 +40,7 @@ bool EnsureCheckClock(const char* name) {
             return false;
         }
         g_checkFrame = *reinterpret_cast<const uint32_t*>(kFrameCounter);
-        AddFrameCallback(&UpdateCheckFrame);
+        if (!AddFrameCallback(&UpdateCheckFrame)) { return false; }
         installed = true;
     }
     return true;

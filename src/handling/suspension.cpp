@@ -1,5 +1,6 @@
 #include "handling/suspension.h"
 
+#include "core/timestep.h"
 #include "core/log.h"
 #include "core/memory.h"
 #include "core/patch.h"
@@ -126,13 +127,9 @@ void __fastcall HookedPhysicalProcessControl(void* physical, void*) {
     reinterpret_cast<void(__thiscall*)(void*)>(g_physicalProcessControlPatch.gateway)(physical);
 }
 
-// Two fixes share this wrapper. With `suspensionDampingLimit` the damping
-// level is rewritten so the per-frame removal, after the game's own clamp,
-// equals the 30 FPS removal spread over this frame. With
-// `suspensionLoadLean` the damper first takes its 30 FPS bite of the speed
-// change made earlier in the frame, which the stock arithmetic no longer
-// does above 30 FPS. `physical` is read for the bMakeMassTwiceAsBig flag,
-// which the game folds into the product before clamping.
+// The damper and body lean can have separate references. Compute the
+// damper first, then compensate only for the fraction still missing under
+// load. The mass flag doubles the level before the game's clamp.
 bool __fastcall HookedSpringDampening(void* physical, void*, float dampingLevel,
                                       float springForceLimit, float* direction,
                                       float* collisionPoint, float* collisionSpeed) {
@@ -142,23 +139,24 @@ bool __fastcall HookedSpringDampening(void* physical, void*, float dampingLevel,
         const float timeStep = *reinterpret_cast<const float*>(kTimerTimeStep);
         const float limit = *reinterpret_cast<const float*>(kDampingLimitInFrame);
         if (physical && std::isfinite(timeStep) && timeStep > 0.0f
-            && timeStep < kOriginalTimeStep && std::isfinite(dampingLevel)
+            && std::isfinite(dampingLevel)
             && dampingLevel > 0.0f && limit > 0.0f) {
             const float mass =
                 (*reinterpret_cast<const uint8_t*>(
                      reinterpret_cast<uintptr_t>(physical) + kPhysicalFlags) & 0x01) != 0
                     ? 2.0f : 1.0f;
-            const float stockFraction =
-                std::min(kOriginalTimeStep * dampingLevel * mass, limit);
-            if (stockFraction > 0.0f && stockFraction < 1.0f) {
-                if (g_suspensionDampingLimit) {
-                    const float fraction =
-                        1.0f - std::pow(1.0f - stockFraction, timeStep / kOriginalTimeStep);
-                    level = fraction / (timeStep * mass);
-                }
-                if (g_suspensionLoadLean) {
-                    const float fraction = std::min(timeStep * level * mass, limit);
-                    ApplyLoadLeanBite(physical, stockFraction, fraction, springForceLimit,
+            const float damping = ReferenceStep(Mechanic::suspensionDamping);
+            const float lean = ReferenceStep(Mechanic::suspensionBodyLean);
+            const float stock = std::min(damping * dampingLevel * mass, limit);
+            if (g_suspensionDampingLimit && timeStep < damping && stock > 0.0f && stock < 1.0f) {
+                const float fraction = 1.0f - std::pow(1.0f - stock, timeStep / damping);
+                level = fraction / (timeStep * mass);
+            }
+            if (g_suspensionLoadLean && timeStep < lean) {
+                const float desired = std::min(lean * dampingLevel * mass, limit);
+                const float applied = std::min(timeStep * level * mass, limit);
+                if (desired > 0.0f && desired < 1.0f) {
+                    ApplyLoadLeanBite(physical, desired, applied, springForceLimit,
                                       direction, collisionPoint);
                 }
             }
@@ -209,7 +207,7 @@ bool InstallSuspensionDampingLimitFix() {
         return false;
     }
     g_suspensionDampingLimit = true;
-    Log("Installed suspension damping at its 30 FPS strength.");
+    Log("Installed suspension damping at its configured strength.");
     return true;
 }
 
@@ -226,7 +224,7 @@ bool InstallSuspensionLoadLeanFix() {
         return false;
     }
     g_suspensionLoadLean = true;
-    Log("Installed the damper's 30 FPS bite on the frame's own suspension "
+    Log("Installed the damper's configured bite on the frame's own suspension "
         "load.");
     return true;
 }

@@ -18,8 +18,15 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@v6
 
+      - name: Validate settings and project structure
+        run: .\tools\validate-project.ps1
+
       - name: Configure MSBuild
         uses: microsoft/setup-msbuild@v2
+
+      - name: Test configuration, patches and measurements
+        shell: cmd
+        run: tests\config-tests.cmd
 
       - name: Build Release Win32
         run: msbuild HighFpsFixes.sln /t:Rebuild /p:Configuration=Release /p:Platform=Win32
@@ -42,6 +49,7 @@ jobs:
           Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
           Copy-Item build\HighFpsFixes.asi, build\HighFpsFixes.ini -Destination $stage
+          Copy-Item Config\locales -Destination $stage -Recurse
           (Get-Content .github\release\README.txt -Raw).Replace('{version}', $version) |
               Set-Content -LiteralPath (Join-Path $stage README.txt) -Encoding ascii -NoNewline
 

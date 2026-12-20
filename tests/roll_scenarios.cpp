@@ -95,7 +95,12 @@ bool BarrelRoll(const Frame& frame) {
 }
 
 // Land upside down with some roll left and steer through the impact.
+float g_sidePeak{}, g_landingPeak{}, g_rebound{};
+bool g_crossed{}, g_profile{};
 bool StartRoofRoll() {
+    g_profile = false;
+    g_sidePeak = g_landingPeak = g_rebound = 0.0f;
+    g_crossed = false;
     return StartRoll(true);
 }
 
@@ -104,12 +109,27 @@ void Steer(const Frame&, uint8_t* pad) {
 }
 
 bool RoofRoll(const Frame& frame) {
+    // Split the roll at 45 degrees from upright, then measure overshoot.
+    const float before = g_degrees;
     MeasureRoll();
+    const float speed = std::fabs(g_degrees - before) * frame.fps;
+    if (!g_crossed && g_degrees >= 90.0f) {
+        auto& peak = g_degrees < 135.0f ? g_sidePeak : g_landingPeak;
+        peak = std::fmax(peak, speed);
+    }
+    if (g_degrees >= 180.0f) { g_crossed = true; }
+    g_rebound = std::fmax(g_rebound, g_degrees - 180.0f);
     if (!At(frame, 1.5f)) {
         return false;
     }
-    Record("roof_roll", "degrees", g_degrees);
-    Record("roof_roll", "upright", game::MatrixRow(g_vehicle, game::kMatrixUp).z > 0.0f);
+    const char* name = g_profile ? "roof_profile" : "roof_roll";
+    Record(name, "degrees", g_degrees);
+    Record(name, "upright", game::MatrixRow(g_vehicle, game::kMatrixUp).z > 0.0f);
+    if (g_profile) {
+        Record(name, "side_deg_s", g_sidePeak);
+        Record(name, "landing_deg_s", g_landingPeak);
+        Record(name, "overshoot_deg", g_rebound);
+    }
     return true;
 }
 
@@ -264,6 +284,11 @@ const harness::Scenario kList[] = {
     {"monster", [] { return StartFlight(444, "monster"); }, Flight, nullptr},
     {"barrel_roll", StartBarrelRoll, BarrelRoll, nullptr},
     {"roof_roll", StartRoofRoll, RoofRoll, Steer},
+    {"roof_profile", [] {
+        if (!StartRoofRoll()) { return false; }
+        g_profile = true;
+        return true;
+    }, RoofRoll, Steer},
 };
 
 }  // namespace

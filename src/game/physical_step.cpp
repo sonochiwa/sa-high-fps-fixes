@@ -17,7 +17,7 @@ DetourPatch g_shift{};
 // Collision retries and penetration correction must use the same decision
 // as ProcessControl. Other entities always run at the game's frame rate.
 void ProcessPart(const DetourPatch& patch, void* entity) {
-    if (!vehicles::ProcessRoofPart(patch, entity)
+    if (!vehicles::ProcessCarPart(patch, entity)
         && !bikes::ProcessAbandonedBikePart(patch, entity)) {
         reinterpret_cast<ProcessFn>(patch.gateway)(entity);
     }

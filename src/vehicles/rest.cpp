@@ -1,12 +1,14 @@
 #include "vehicles/rest.h"
+#include "vehicles/roof_rocking.h"
 
+#include "core/fixes.h"
 #include "core/log.h"
 #include "core/memory.h"
 #include "core/patch.h"
 #include "core/timestep.h"
 #include "game/addresses.h"
 #include "game/sites/bikes.h"
-#include "game/sites/vehicles.h"
+#include "game/sites/rest.h"
 
 #include <windows.h>
 
@@ -20,6 +22,17 @@ namespace {
 
 std::array<SitePatch, 3> g_restThresholdPatches{};
 SitePatch g_bikeVerticalRest{};
+SitePatch g_teleportAdd{};
+
+void __cdecl AddAfterTeleport(uint8_t* car) {
+    // A previous surface cannot support the vehicle at its new position.
+    // Wake once, including at stock FPS, without applying an impulse.
+    if (*reinterpret_cast<const int32_t*>(car + kVehicleSubClass) == kVehicleSubClassAutomobile) {
+        car[kPhysicalFakePhysics] = 0;
+    }
+    reinterpret_cast<void(__cdecl*)(void*)>(kWorldAdd)(car);
+}
+
 std::array<SitePatch, 4> g_fakePhysicsPatches{};
 uint32_t g_fakePhysicsLastFrame{0xFFFFFFFF};
 float g_fakePhysicsCarry{};
@@ -270,6 +283,14 @@ bool InstallPhysicsSleepRateFix() {
     }
     patches.Commit();
     Log("Installed a real-time physics sleep counter for objects, cars, bikes and trailers.");
+    // These are independent. A conflicting teleport hook must not take out
+    // the existing sleep counters or the suspension correction.
+    const bool wake = InstallCall(g_teleportAdd, kCarTeleportAdd, &AddAfterTeleport,
+                                  kExpectedCarTeleportAdd);
+    if (!wake) { Log("Parked car wake-up skipped: teleport site unavailable."); }
+    const bool settling = InstallParkedCarSteps();
+    if (!settling) { Log("Parked car settling skipped: vehicle physics hooks unavailable."); }
+    if (!wake || !settling) { CountPartial(); }
     return true;
 }
 

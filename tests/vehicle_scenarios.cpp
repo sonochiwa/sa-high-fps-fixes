@@ -1,6 +1,10 @@
 #include "scenario_tools.h"
+#include "game/addresses.h"
 
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <thread>
 #include <iterator>
 
 namespace scenarios {
@@ -453,7 +457,153 @@ bool Step(const Frame& frame) {
 }
 }  // namespace siren
 
+// Diagnostic scenarios only. The audio mixer runs on wall time.
+namespace utility {
+uint8_t* car{};
+const char* name{};
+uint8_t state{};
+int transitions{}, starts{}, loops{}, active{};
+void* previous{};
+int16_t position{};
+int maxCursor{}, length{}, cruise{}, wheelspin{};
+using Clock = std::chrono::steady_clock;
+Clock::time_point started{};
+
+bool Start(int model, const char* scenario) {
+    car = game::SpawnVehicle(model);
+    if (!car) { return false; }
+    name = scenario;
+    game::PutPlayerIn(car);
+    // Point along the clear runway rather than driving into the buildings.
+    Vector point{1690.0f, -2550.0f, 0.0f};
+    point.z = game::GroundZ(point.x, point.y) + 0.85f;
+    game::Teleport(car, point);
+    FaceLevel(car, 1.0f, 0.0f);
+    Field<Vector>(car, game::kPhysicalMoveSpeed) = {};
+    Field<Vector>(car, game::kPhysicalTurnSpeed) = {};
+    maxCursor = length = cruise = wheelspin = 0;
+    transitions = starts = loops = active = 0;
+    started = Clock::now();
+    previous = nullptr;
+    state = 0;
+    position = 0;
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    // Let the real mixer advance even when the harness renders faster than
+    // the requested rate. Record wall time to detect a slow test host.
+    std::this_thread::sleep_until(started + std::chrono::duration<double>(Elapsed(frame)));
+    // CAEVehicleAudioEntity::m_EngineSounds[4] is the player acceleration sound.
+    constexpr size_t audio = 0x138;
+    const auto now = Field<uint8_t>(car, audio + 0xA9);
+    auto* sound = Field<uint8_t*>(car, audio + 0xE4 + 4 * 8 + 4);
+    if (Elapsed(frame) > 0.5f) {
+        transitions += now != state;
+        cruise += now == 5;
+        wheelspin += now == 4;
+        if ((now != state && transitions <= 20) || At(frame, 7.5f)) {
+            char line[160];
+            std::snprintf(line, sizeof(line), "t=%.3f state=%u gear=%u speed=%.1f cursor=%d/%d",
+                          Elapsed(frame), now, Field<uint8_t>(car, 0x4B4), Speed(car) * 180.0f,
+                          position, length);
+            harness::Note(line);
+        }
+        if (sound) {
+            ++active;
+            const auto cursor = Field<int16_t>(sound, 0x5C);
+            if (cursor > maxCursor) { maxCursor = cursor; }
+            length = Field<int16_t>(sound, 0x70);
+            if (previous != sound) { ++starts; }
+            else if (cursor >= 0 && cursor < position) { ++loops; }
+            position = cursor;
+        }
+    }
+    previous = sound;
+    state = now;
+    if (!At(frame, 7.5f)) { return false; }
+    char line[160];
+    std::snprintf(line, sizeof(line), "wall=%.3f cursorMax=%d/%d cruise=%d spin=%d",
+                  std::chrono::duration<double>(Clock::now() - started).count(),
+                  maxCursor, length, cruise, wheelspin);
+    harness::Note(line);
+    Record(name, "active", static_cast<double>(active) / (frame.fps * 7));
+    Record(name, "transitions", transitions);
+    Record(name, "starts", starts);
+    Record(name, "loops", loops);
+    Record(name, "revs", Field<float>(car, game::kAutomobileGasPedalAudio));
+    Record(name, "speed", Speed(car) * 180.0f);
+    return true;
+}
+} // namespace utility
+
+namespace parked {
+uint8_t* car{};
+bool warm{};
+enum class Clear { None, Counter, Contact, Both };
+Clear reset{};
+const char* name{};
+float ground{}, initial{};
+
+bool Start(const char* scenario, bool settled, Clear what = Clear::None) {
+    name = scenario;
+    reset = what;
+    car = game::SpawnVehicle(492);
+    if (!car) { return false; }
+    warm = settled;
+    Vector point{1690.0f, -2550.0f, 0.0f};
+    point.x += 8.0f; // Keep CJ outside the vehicle collision volume.
+    ground = game::GroundZ(point.x, point.y);
+    initial = settled ? 0.75f : 1.15f;
+    point.z = ground + initial;
+    game::Teleport(car, point);
+    FaceLevel(car, 0.0f, 1.0f);
+    auto& status = Field<uint8_t>(car, game::kEntityStatus);
+    status = (status & 7) | (4 << 3); // STATUS_ABANDONED
+    Field<Vector>(car, game::kPhysicalMoveSpeed) = {};
+    Field<Vector>(car, game::kPhysicalTurnSpeed) = {};
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    if (warm && At(frame, 2.0f)) {
+        auto point = game::Position(car);
+        point.z += 0.5f;
+        initial = point.z - ground;
+        game::Teleport(car, point);
+        // Probe the two independent paths that can skip abandoned-car physics.
+        auto& counter = Field<uint8_t>(car, 0xB8); // CPhysical::m_nFakePhysics
+        auto& rear = Field<float>(car, 0x7E4 + 3 * sizeof(float)); // last compression
+        char line[100];
+        std::snprintf(line, sizeof(line), "before reset: counter=%u previousRear=%.4f", counter, rear);
+        harness::Note(line);
+        if (reset == Clear::Counter || reset == Clear::Both) { counter = 0; }
+        if (reset == Clear::Contact || reset == Clear::Both) { rear = 1.0f; }
+    }
+    if (At(frame, 5.5f)) {
+        Record(name, "after_push", game::Position(car).z - ground);
+        return true;
+    }
+    if (!At(frame, 4.0f)) { return false; }
+    const auto height = game::Position(car).z - ground;
+    Record(name, "height", height);
+    Record(name, "contact", Field<uint8_t>(car, hff::kAutomobileContactWheels));
+    Record(name, "drop", initial - height);
+    // A small external impulse should invalidate stale resting contacts.
+    Field<Vector>(car, game::kPhysicalMoveSpeed).x = 0.02f;
+    return false;
+}
+} // namespace parked
+
 const harness::Scenario kList[] = {
+    {"park_drop", [] { return parked::Start("park_drop", false); }, parked::Step, nullptr},
+    {"park_wake", [] { return parked::Start("park_wake", true); }, parked::Step, nullptr},
+    {"park_counter", [] { return parked::Start("park_counter", true, parked::Clear::Counter); }, parked::Step, nullptr},
+    {"park_contact", [] { return parked::Start("park_contact", true, parked::Clear::Contact); }, parked::Step, nullptr},
+    {"park_both", [] { return parked::Start("park_both", true, parked::Clear::Both); }, parked::Step, nullptr},
+    {"baggage_audio", [] { return utility::Start(485, "baggage_audio"); }, utility::Step, engine_revs::Input},
+    {"tug_audio", [] { return utility::Start(583, "tug_audio"); }, utility::Step, engine_revs::Input},
+    {"forklift_audio", [] { return utility::Start(530, "forklift_audio"); }, utility::Step, engine_revs::Input},
     {"forklift", forklift::Start, forklift::Step, forklift::Input},
     {"firetruck", firetruck::Start, firetruck::Step, firetruck::Input},
     {"parking", parking::Start, parking::Step, nullptr},

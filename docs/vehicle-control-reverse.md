@@ -315,6 +315,32 @@ contact, no submersion and low linear and angular speeds. A jump or
 fast impact continues at the regular rate. Steering can rock the car
 again. The test car stays on its roof on this flat surface at 30 FPS.
 
+The `roof_profile` scenario also measures peak angular speed from the side
+to 45 degrees from upright, peak speed over the final 45 degrees, and the
+angle past upright. Above 30 FPS the player can lose too much roll at the
+first roof impact. We reduce only the part of the pending friction torque
+that opposes rotation about the car's forward axis. The correction fades
+to zero at 30 FPS. It requires a body collision with no wheels touching,
+an inverted automobile and an existing roll faster than the rocking range.
+The 60% share is empirical. Scaling the whole impulse caused excessive
+overshoot on the Banshee. This path does not group frames.
+
+### Parked cars
+
+`vehiclePhysicsSleep` covers two effects in addition to the delay before
+sleep. The teleport path resets suspension and velocity but can retain a
+saturated sleep counter from the old position. Clear it once when the car
+rejoins the world. The `park_wake` scenario raises a stationary Greenwood
+by half a metre and measures the drop before applying any external impulse.
+
+In `park_drop`, the end of automobile control used to zero velocity at
+maximum spring compression. The next short frame could not overcome the
+cutoff. Upright abandoned cars with little motion use a common 30 Hz
+decision for control, collision and shift while settling. A vehicle
+already asleep returns to normal handling. Occupied, towed, attached
+and submerged cars do not enter this path. An unsupported pool slot
+falls back to the game's regular frame rate.
+
 ### Motorcycles, bicycles, quads and monster trucks
 
 The `nrg`, `bmx`, `quad` and `monster` tests in `tests/roll_scenarios.cpp`

@@ -111,6 +111,13 @@ Test-Profile mission_limit 'framerate.fpsLimit=1000,framerate.scriptedCutscenes=
 Test-Profile engine_revs 'response.engineRevsMs=740' @{note_rise_per_second=1.35}
 Test-Profile wheel_landing 'physics.wheelSpin=60' @{left=0.54036; right=0.54036; contact=4; upright=1}
 
+# The two settings share the automobile entry point. Test each direction,
+# including the absolute drop so a car stuck at both rates cannot pass.
+Test-Profile park_wake 'stability.roofRocking=false' @{contact=4; drop=0.5284}
+Test-Profile park_wake 'stability.vehiclePhysicsSleep=false' @{drop=0}
+Test-Profile roof_profile 'stability.vehiclePhysicsSleep=false' @{upright=1; side_deg_s=186.05}
+Test-Profile roof_profile 'stability.roofRocking=false' @{upright=1; side_deg_s=165.53}
+
 if ($errorsFound.Count) {
     $errorsFound | ForEach-Object { Write-Host "Mismatch $_" }
     throw "$($errorsFound.Count) of $checkCount checks failed in $profileCount profiles."

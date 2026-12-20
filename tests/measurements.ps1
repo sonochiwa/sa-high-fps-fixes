@@ -19,6 +19,15 @@ $requiredMetrics = @{
     skimmer_water = 'drag_reference'
     barrel_roll = 'spin_retained degrees'
     roof_roll = 'degrees upright'
+    roof_profile = 'degrees upright side_deg_s landing_deg_s overshoot_deg'
+    park_drop = 'height contact drop after_push'
+    park_wake = 'height contact drop after_push'
+    park_counter = 'height contact drop after_push'
+    park_contact = 'height contact drop after_push'
+    park_both = 'height contact drop after_push'
+    baggage_audio = 'active transitions starts loops revs speed'
+    tug_audio = 'active transitions starts loops revs speed'
+    forklift_audio = 'active transitions starts loops revs speed'
     roof_rocking = 'range_deg mean_deg'
     nrg = 'drop_m nose_z heading_deg'
     bmx = 'drop_m nose_z heading_deg'
@@ -87,7 +96,7 @@ function Read-Measurements([string]$scenario, [string[]]$lines) {
 }
 
 function Test-Measurement([string]$key, [double]$reference, [double]$value, [double]$relative) {
-    if ($key -match ' (contact|camera_mode|gate_opcode|widescreen_loaded|on_after_\w+|fast_siren_while_held)$|^roof_roll upright$|^(mission_limit|limiter) ') {
+    if ($key -match ' (contact|camera_mode|gate_opcode|widescreen_loaded|on_after_\w+|fast_siren_while_held)$|^roof_(roll|profile) upright$|^(mission_limit|limiter) ') {
         return $reference -eq $value
     }
     if ($reference -ne 0 -and $value -eq 0) { return $false }

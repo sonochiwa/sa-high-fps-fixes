@@ -69,9 +69,11 @@ constexpr size_t kMatrixPosition = 0x30;
 constexpr size_t kPhysicalFlags = 0x40;
 constexpr size_t kPhysicalMoveSpeed = 0x44;
 constexpr size_t kPhysicalTurnSpeed = 0x50;
+constexpr size_t kPhysicalFrictionTurnSpeed = 0x68;
 constexpr size_t kPhysicalMass = 0x8C;
 constexpr size_t kPhysicalTurnMass = 0x90;
 constexpr size_t kPhysicalCentreOfMass = 0xA4;
+constexpr size_t kPhysicalFakePhysics = 0xB8;
 constexpr size_t kPhysicalCollisionCount = 0xB9;
 constexpr size_t kPhysicalAttachedTo = 0xFC;
 
@@ -81,6 +83,8 @@ constexpr size_t kPedFlagsInVehicle = 0x46D;
 
 // CVehicle and its subclasses.
 constexpr size_t kVehicleDriverOffset = 0x460;
+constexpr size_t kVehicleTractor = 0x4C4;
+constexpr size_t kVehicleTrailer = 0x4C8;
 constexpr size_t kVehicleSubClass = 0x594;
 constexpr size_t kAutomobileContactWheels = 0x960;
 constexpr size_t kBikeContactWheels = 0x804;

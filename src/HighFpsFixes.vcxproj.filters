@@ -404,6 +404,9 @@
     <ClInclude Include="game\sites\timers.h">
       <Filter>game\sites</Filter>
     </ClInclude>
+    <ClInclude Include="game\sites\rest.h">
+      <Filter>game\sites</Filter>
+    </ClInclude>
     <ClInclude Include="game\sites\vehicles.h">
       <Filter>game\sites</Filter>
     </ClInclude>

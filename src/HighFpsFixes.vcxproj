@@ -223,6 +223,7 @@
     <ClInclude Include="game\sites\player.h" />
     <ClInclude Include="game\sites\scripts.h" />
     <ClInclude Include="game\sites\timers.h" />
+    <ClInclude Include="game\sites\rest.h" />
     <ClInclude Include="game\sites\vehicles.h" />
     <ClInclude Include="game\sites\water.h" />
     <ClInclude Include="game\sites\weapons.h" />

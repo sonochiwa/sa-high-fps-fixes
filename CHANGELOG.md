@@ -7,6 +7,18 @@
 The new format has no automatic migration. For Russian or Brazilian Portuguese,
 use the INI from `locales/ru` or `locales/pt-BR` beside the ASI.
 
+**Already downloaded the earlier 2.0.0 build?** Download the updated ZIP
+and replace the ASI to get the parking and rollover fixes. Your 2.0.0 INI
+remains compatible.
+
+- Wake cars after the game teleports them so a parked car can fall onto
+  its new surface even at 30 FPS. Keep the suspension of nearly stationary
+  abandoned cars from freezing in compression at high FPS. Both corrections
+  follow the existing `vehiclePhysicsSleep` setting.
+- Reduce excess roll resistance while the player's inverted car slides
+  on its body. The correction follows `roofRocking` and leaves free flight
+  and wheel contact alone.
+
 - Install fixes on the game thread and report pending and partial installs
   separately in the log. Preserve changes made by other mods during rollback.
 - Avoid restoring a displaced hook when adjacent code has changed.

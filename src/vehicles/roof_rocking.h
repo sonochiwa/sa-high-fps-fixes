@@ -5,6 +5,7 @@
 namespace hff::vehicles {
 
 bool InstallRoofRockingFix();
-bool ProcessRoofPart(const DetourPatch& patch, void* physical);
+bool InstallParkedCarSteps();
+bool ProcessCarPart(const DetourPatch& patch, void* physical);
 
 } // namespace hff::vehicles

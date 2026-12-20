@@ -5,6 +5,9 @@
 - Fixed the main menu getting stuck at 30 FPS when the in-game frame
   limiter was enabled. The main menu now follows `[framerate] pauseMenu`.
   In the pause menu, a lower gameplay limit still applies.
+- Raised the default menu limit from 60 to 100 FPS. Existing INIs keep
+  their current value. Set `pauseMenu = 100` under `[framerate]` to match
+  the new default.
 
 **Updating from 2.0.0?** Replace only `HighFpsFixes.asi`. Keep your current INI.
 

@@ -248,7 +248,8 @@ int main(int argc, char** argv) {
     assert(hff::ReadSetting("equipment", "chassisSwing", false));
     assert(hff::ReadSetting("interface", "hudFlashing", false));
     assert(hff::ReadNumber("framerate", "fpsLimit", 123) == 0);
-    for (auto key : {"problematicMissions", "cutscenes", "scriptedCutscenes", "pauseMenu"}) {
+    assert(hff::ReadNumber("framerate", "pauseMenu", 0) == 100);
+    for (auto key : {"problematicMissions", "cutscenes", "scriptedCutscenes"}) {
         assert(hff::ReadNumber("framerate", key, 0) == 60);
     }
     for (int i = 2; i < argc; ++i) {
@@ -261,6 +262,7 @@ int main(int argc, char** argv) {
         assert(Read(path) == localized);
         assert(hff::ReadSetting("general", "log", false));
         assert(hff::ReadNumber("framerate", "problematicMissions", 0) == 60);
+        assert(hff::ReadNumber("framerate", "pauseMenu", 0) == 100);
         assert(hff::TargetFPS(hff::Mechanic::airborneRotation) == 30);
         const auto log = Read(path + ".log");
         assert(log.find("Invalid ") == std::string::npos);

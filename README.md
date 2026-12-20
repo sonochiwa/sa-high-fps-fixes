@@ -89,11 +89,11 @@ missing:
 | `bikeLeanTarget` | `1` | A standing bike no longer rocks from side to side. |
 | `bikePitchExperiment` | `1` | Removes the excessive backward pitch at bike takeoff. |
 | `bikePitchExperimentStrength` | `100` | Percent of that excess removed. |
-| `restThreshold` | `1` | Abandoned and wrecked vehicles come to rest after the same time. |
+| `restThreshold` | `1` | Abandoned and wrecked vehicles come to rest after the same time. Bikes dropped from rest now fall even without throttle. |
 | `physicsSleepRate` | `1` | Vehicle physics sleep in real time. |
 | `wheelFriction` | `1` | Cars and bikes brake and coast as at 30 FPS. |
 | `classicHandling` | `0` | `1` restores the handling of versions before 1.3.0, planted as at a high frame rate; the eight keys below are then ignored. |
-| `turnAirResistance` | `1` | Cars and bikes turn as at 30 FPS instead of heavily above it. Airborne cars are left as they are; boats are corrected by `boatHandling`. |
+| `turnAirResistance` | `1` | Cars, motorcycles, bicycles, quads and monster trucks keep their rotation as at 30 FPS, including during jumps and barrel rolls. Trailers need wheel contact. Boats use `boatHandling`. |
 | `turnAirResistanceStrength` | `100` | Percent of that correction and of `aircraftTurnResistance`: `100` is the 30 FPS feel, `0` the stock one. |
 | `aircraftTurnResistance` | `1` | Planes and helicopters turn and settle as at 30 FPS. |
 | `steerInputRate` | `1` | Keyboard and pad steering of cars, bikes and planes reaches full lock in the same time at any FPS. |
@@ -101,8 +101,9 @@ missing:
 | `gearChangeKick` | `1` | An upshift kicks the car once, as at 30 FPS, and the engine note no longer jumps to top gear early. |
 | `suspensionDampingLimit` | `1` | Suspension damping keeps its 30 FPS strength instead of stiffening above it. |
 | `suspensionLoadLean` | `1` | The body leans and dives under cornering and braking as far as at 30 FPS. |
-| `wheelSlipRate` | `1` | A cornering car keeps its tyre grip above 30 FPS as it does at 30. |
+| `wheelSlipRate` | `1` | Cars keep their cornering grip and motorcycles turn into handbrake slides at the 30 FPS rate. |
 | `abandonedBikePhysicsStep` | `1` | Experimental: riderless bikes run their physics at the original rate. |
+| `roofRocking` | `1` | The player's car rocks under steering input as at 30 FPS when resting on its roof. Whether it rolls over depends on the car and the ground. |
 | `railWheelSpin` | `1` | Train wheels turn at the original rate. |
 | `burnout` | `1` | Burnout wheel speed at the original rate. |
 | `disableSwingingCompletely` | `0` | `1` keeps lowrider and similar swinging bodies rigid. |
@@ -149,7 +150,7 @@ missing:
 | `[world]` | | |
 | `gangWarTimer` | `1` | The gang war countdown and the time until rival gangs attack run in real time. |
 | `missionTimers` | `1` | On-screen mission countdowns run in real time, and so do script timers when SilentPatch does not already handle them. |
-| `fireSpread` | `1` | Fire spreads at the original rate. |
+| `fireSpread` | `1` | Fire spreads at the original rate. Burned patches take as long to become eligible for another fire as at 30 FPS. |
 | `scriptObjectSlide` | `1` | Scripted object movement at the original speed. |
 | `scriptObjectRotate` | `1` | Scripted object rotation at the original speed. |
 | `sampObjectRotation` | `1` | SA-MP moving objects rotate in real time. |
@@ -160,6 +161,10 @@ missing:
 | `copCarExit` | `1` | Cops leave their car to arrest you only once you are as slow as at 30 FPS. |
 | `explosions` | `1` | Explosions last their full time, and set off secondary blasts and fires as often as at 30 FPS. |
 | `lightning` | `1` | Lightning strikes as often and as long, with its thunder as late, as at 30 FPS. |
+| `birdSpawns` | `1` | The game checks for a new flock about every 17 seconds in eligible areas during the day. |
+| `groupCalls` | `1` | CJ checks whether to call out to stragglers in his group about every 4.3 seconds. |
+| `policeChecks` | `1` | Patrols in gang areas recalculate their cruising speed and the game checks each roadblock location at the original intervals. |
+| `pickupTimers` | `1` | A pickup button press and the weapon pickup prompt each stay active for six original frames (200 ms at normal speed). |
 | `[menu]` | | |
 | `mapZoomWheel` | `1` | The mouse wheel zooms the pause menu map at high FPS. |
 | `[framerate]` | | |

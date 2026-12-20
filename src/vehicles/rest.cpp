@@ -5,6 +5,7 @@
 #include "core/patch.h"
 #include "core/timestep.h"
 #include "game/addresses.h"
+#include "game/sites/bikes.h"
 #include "game/sites/vehicles.h"
 
 #include <windows.h>
@@ -18,10 +19,32 @@ namespace hff::vehicles {
 namespace {
 
 std::array<SitePatch, 3> g_restThresholdPatches{};
+SitePatch g_bikeVerticalRest{};
 std::array<SitePatch, 4> g_fakePhysicsPatches{};
 uint32_t g_fakePhysicsLastFrame{0xFFFFFFFF};
 float g_fakePhysicsCarry{};
 int32_t g_fakePhysicsTick{1};
+
+// Compare the airborne bike's vertical speed in 30 FPS units. Leave the
+// stock settling test alone on the ground and at or below 30 FPS.
+__declspec(naked) void BikeVerticalRestThunk() {
+    __asm {
+        cmp byte ptr [esi + 0x804], 0
+        jne compareSpeed
+        cmp dword ptr ds:[0x00B7CB5C], 0
+        jle compareSpeed
+        fld dword ptr ds:[0x00B7CB5C]
+        fld g_originalTimeStepValue
+        fcomip st, st(1)
+        fstp st(0)
+        jbe compareSpeed
+        fmul g_originalTimeStepValue
+        fdiv dword ptr ds:[0x00B7CB5C]
+    compareSpeed:
+        fcomp dword ptr ds:[0x00858B4C]
+        jmp kBikeVerticalRestReturn
+    }
+}
 
 // Each site is `fld [esi+0xD4]`, `m_fMovingSpeed`, the per-frame distance,
 // which is rescaled into the units the fixed limit was written for before
@@ -209,6 +232,12 @@ bool InstallVehicleRestThresholdFix() {
             Log("Vehicle rest threshold fix failed while installing hooks.");
             return false;
         }
+    }
+    if (!patches.Track(InstallJump(g_bikeVerticalRest, kBikeVerticalRest,
+                                   &BikeVerticalRestThunk, kExpectedBikeVerticalRest),
+                       g_bikeVerticalRest)) {
+        Log("Vehicle rest threshold fix skipped: unexpected bike instruction.");
+        return false;
     }
     patches.Commit();
     Log("Installed a timestep-normalized at-rest threshold for cars, bikes and trailers.");

@@ -17,6 +17,9 @@
 param(
     [string[]]$Scenarios = @('timer', 'countdown', 'burning', 'explosion', 'teargas',
         'forklift', 'firetruck', 'parking', 'braking', 'cornering', 'sinking', 'boat', 'boat_coast',
+        'barrel_roll', 'roof_roll', 'roof_rocking', 'nrg', 'bmx', 'quad', 'monster',
+        'nrg_slide', 'nrg_coast', 'pcj_slide',
+        'world_timers', 'world_checks', 'police',
         'hydraulics', 'engine_revs', 'siren', 'plane', 'plane_gentle', 'plane_damaged', 'plane_rudder',
         'airstrip_light', 'heli', 'ai_heli_follow', 'sniper', 'swim', 'swim_speed', 'push', 'gun_flash',
         'parachute', 'catalyst', 'interdiction'),
@@ -185,6 +188,10 @@ $report = foreach ($key in ($table.Keys | Sort-Object)) {
             if ([Math]::Abs($value - $reference) -gt $allowed) { $verdict = 'DIFFERS'; break }
         }
         if ($verdict -ne 'ok') { $failed++ }
+    }
+    if ($key -match ' (skipped|run_failed|timeout)$') {
+        $verdict = 'FAILED'
+        $failed++
     }
     $row['Verdict'] = $verdict
     [pscustomobject]$row

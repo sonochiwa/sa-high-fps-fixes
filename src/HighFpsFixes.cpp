@@ -67,6 +67,7 @@
 #include "vehicles/jump_out.h"
 #include "vehicles/moving_parts.h"
 #include "vehicles/rest.h"
+#include "vehicles/roof_rocking.h"
 #include "vehicles/sinking.h"
 #include "vehicles/siren.h"
 #include "vehicles/water_cannon.h"
@@ -82,6 +83,7 @@
 #include "world/falling_glass.h"
 #include "world/fire_spread.h"
 #include "world/lightning.h"
+#include "world/periodic_checks.h"
 #include "world/particle_emission.h"
 #include "world/police.h"
 #include "world/samp_objects.h"
@@ -175,6 +177,7 @@ constexpr FixSpec kHandlingFixes[] = {
 constexpr FixSpec kVehicleFixes[] = {
     {"vehicles", "abandonedBikePhysicsStep", "Abandoned bike physics step fix",
      bikes::InstallAbandonedBikePhysicsStepFix},
+    {"vehicles", "roofRocking", "Roof rocking", vehicles::InstallRoofRockingFix},
     {"vehicles", "railWheelSpin", "Rail wheel spin fix",
      vehicles::InstallRailWheelSpinFix},
     {"vehicles", "burnout", "Burnout fix", vehicles::InstallBurnoutFix},
@@ -268,6 +271,10 @@ constexpr FixSpec kWorldFixes[] = {
     {"world", "copCarExit", "Cop car exit fix", world::InstallCopCarExitFix},
     {"world", "explosions", "Explosion fix", world::InstallExplosionsFix},
     {"world", "lightning", "Lightning fix", world::InstallLightningFix},
+    {"world", "birdSpawns", "Bird spawn checks", world::InstallBirdSpawnFix},
+    {"world", "groupCalls", "Group calls", world::InstallGroupCallFix},
+    {"world", "policeChecks", "Police checks", world::InstallPoliceCheckFix},
+    {"world", "pickupTimers", "Pickup timers", world::InstallPickupTimerFix},
     {"menu", "mapZoomWheel", "Map zoom wheel fix", hud::InstallMapZoomWheelFix},
 };
 

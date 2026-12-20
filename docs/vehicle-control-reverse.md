@@ -268,6 +268,46 @@ to centre `pow(0.98, ts)` when |raw| > 0.35 or no input; then
   on top; impulse form. Correct.
 - `DoSoftGroundResistance`: `· ts · mass`. Correct.
 
+## Car roll without wheel contact
+
+The automobile branch in `src/handling/turn_air_resistance.cpp` keeps
+the correction active when the last wheel leaves the ground. The two
+tests below use a Banshee. Angles are cumulative degrees.
+
+| Test | Stock 30 FPS | Stock 300 FPS | Fixed 30 FPS | Fixed 300 FPS |
+|---|---:|---:|---:|---:|
+| `barrel_roll`, two seconds of free rotation | 370.5 | 81.0 | 370.5 | 366.3 |
+| `roof_roll`, 1.5 seconds from an inverted drop | 198.5 | −5.4 | 198.5 | 197.9 |
+
+The first test supplies the initial spin directly, bypassing the ramp.
+The second starts with forward speed and residual spin, holds steering
+through impact and checks whether the car ends upright. Only stock at
+300 FPS ended upside down.
+
+### Steering on the roof
+
+The `roof_rocking` test starts with the Banshee's roof against the
+airport apron, lets the car settle for two seconds and then steers for
+one second in each direction. The measurement is the angular range over
+those two seconds. A change to air resistance alone had little effect on
+a resting car because collisions repeatedly cancel the steering input.
+
+`roofRocking` shares the collision and shift hooks used by riderless
+bikes. The local driver's automobile takes a 30 Hz control, collision
+and shift step while touching a surface upside down, with no wheel
+contact, no submersion and low linear and angular speeds. A jump or
+fast impact continues at the regular rate. Steering can rock the car
+again. The test car stays on its roof on this flat surface at 30 FPS.
+
+### Motorcycles, bicycles, quads and monster trucks
+
+The `nrg`, `bmx`, `quad` and `monster` tests in `tests/roll_scenarios.cpp`
+measure free fall, pitch and yaw on separate launches. With the same
+initial yaw rate, each vehicle turned 86.1° at 30 FPS and 31.5° at
+300 FPS. Keeping the time-scaled damping in flight brought the 300 FPS
+turn to 86.5°. These tests isolate airborne motion from ramp contact.
+The bike takeoff correction still applies at the wheel impulse.
+
 ## Non-findings
 
 Checked and cleared, so nobody re-audits them:
@@ -311,8 +351,29 @@ to the number of frames that make up ten original ones.
 velocities. Above 30 FPS a cornering tyre exceeds the shrunken budget on
 every frame, is classed as skidding and loses `fTractionLoss` for the whole
 corner. `wheelSlipRate` multiplies both velocities by `ratio` where they are
-formed. Bike sites (`0x6D74F3`, `0x6D7610`) are left alone: with the car
-fixes in place the NRG-500 measured within 5–10% of 30 FPS in every block.
+formed. This also covers the off-throttle comparison discussed in the
+earlier audit.
+
+### Motorcycle handbrake turns
+
+At `0x6D74F1`, `CVehicle::ProcessBikeWheel` negates the lateral contact
+speed divided by the wheel count. With the handbrake on and both wheels
+down, the front tyre steers the slide. Scaling both slip components as
+on a car understeered the NRG-500, including in turns without the brake.
+
+`wheelSlipRate` adjusts only the front lateral term under handbraking.
+Let `a` be the contact point's projection along the bike, `z` its vertical
+offset, and `I` and `m` the turn mass and mass. Translation and yaw together
+cancel approximately `k = (1 + a² / (I/m + a² + z²)) / wheelsOnGround`
+of the lateral speed before the adhesion limit. For a steady increment
+`d` between contacts, the residual `s` satisfies `s = (s + d) · (1 − k)`.
+Replacing `d` with `ratio · d` and keeping the residual gives a multiplier
+of `ratio / (1 − k + k · ratio)`. The rear tyre, longitudinal slip,
+single-wheel contact and BMX use the original calculation.
+
+`tests/bike_scenarios.cpp` measures the heading after half a second and
+one second of steering, plus entry and exit speeds. The NRG-500 coasting
+run isolates steering without handbraking.
 
 ### Suspension damping: the same-frame bite
 
@@ -350,15 +411,16 @@ frame rate is far below the body's residual motion, so the clamp swallowed
 most of the bite (roll 1.96° with it, 2.35° without, target 2.25°). At 30
 FPS the two fractions are equal and nothing is added.
 
-### A stationary bike does not fall
+### Falling from rest
 
-A bike created or placed in the air with no input hangs there at high FPS
-until it gets throttle or brake; at 30 FPS it drops at once. Reproduced
-with the plugin removed at 960 FPS (`dropcheck z0=1404.91 z1=1404.91`), so
-it is the game's own behaviour, not a regression. Not chased further: it
-needs a bike at rest in the air, which play does not produce. The test
-script works around it with a throttle blip before measuring the resting
-height.
+`CBike::ProcessControl` tests all three speed components against 0.005
+before clearing motion. From rest, gravity contributes only 0.00133 per
+frame at 300 FPS. The bike loses the entire increment on every frame.
+`restThreshold` scales the vertical component for the comparison at
+`0x6BC129` when no wheel has contact and the timestep is shorter than
+the 30 FPS step. The stored velocity and horizontal comparisons stay
+unchanged. Both the NRG-500 and BMX now fall about ten metres in the
+first second with no throttle.
 
 ## The fix, as shipped in 1.3.0
 
@@ -369,13 +431,13 @@ Every switch derives from a site above. Sites live in
 
 | Switch | Site | Change |
 |---|---|---|
-| `turnAirResistance` (+`Strength`) | `0x544D29` | `0.99` per frame → `pow(0.99, 1 + (ratio − 1) · strength)` for cars and bikes with a wheel on the ground; stock for aircraft, boats and airborne vehicles |
+| `turnAirResistance` (+`Strength`) | `0x544D29` | `0.99` per frame → `pow(0.99, 1 + (ratio − 1) · strength)` for cars, bikes, quads and monster trucks even without wheel contact. Trailers require wheel contact. Aircraft and boats have separate switches. |
 | `steerInputRate` | `0x6AD864`, `0x6AD925`, `0x6BE4A7`, `0x6BE5F8` | `· ts · k` → `· (1 − pow(1 − k · (50/30), ratio))` |
 | `gearChangeInertia` | `0x6D087E`, `0x6D08E4` | engine inertia delta `· 1/ratio`; smoother `0.85` → `pow(0.85, ratio)` |
 | `gearChangeKick` | `0x8CBCC0` | `LoopFrameCnt` rewritten each frame to `round(10 / ratio)` |
 | `suspensionDampingLimit` | `0x543E90` | damping level rewritten so the per-frame removal equals the capped 30 FPS removal spread over the frame |
 | `suspensionLoadLean` | `0x5485E0`, `0x543E90` | the damper's 30 FPS bite of the frame's own spring change, see above |
-| `wheelSlipRate` | `0x6D6D2C`, `0x6D6E3B` | lateral and off-throttle longitudinal slip `· ratio` |
+| `wheelSlipRate` | `0x6D6D2C`, `0x6D6E3B`, `0x6D74F1` | car lateral and off-throttle longitudinal slip `· ratio`, motorcycle front lateral slip during handbraking as above |
 
 All of them are exact no-ops at 30 FPS: every factor is `1`, every
 fraction equals the stock one and every counter equals its stock value when
@@ -384,24 +446,12 @@ fraction equals the stock one and every counter equals its stock value when
 Measured result (`v15`: Elegy, Infernus and NRG-500, each once with the
 limiter off at 1000–1200 FPS and once at 30 FPS, on the box): the mean yaw
 rate of every block is within 5% of the 30 FPS pass for both cars and
-within 7% for the bike, with two exceptions that are not physics. The
-bike's lift-off handbrake drift is 10% faster above 30 FPS, unchanged by
-any of the car fixes; its `ProcessBikeWheel` sites are out of scope. The
+within 7% for the bike, with two exceptions. The
+bike's lift-off handbrake drift was 10% faster above 30 FPS in this
+earlier run, before the motorcycle correction described above. The
 300 ms steering taps read 13–18% less yaw above 30 FPS in the log, but the
 30 FPS rows are stamped with the start of their frame while holding the
 state after it, so that pass runs one frame ahead on every edge; shifted
 by that frame the steer and yaw curves of the two passes coincide, and on
 screen both frame rates show the same thing at the same time. Before the
 1.3.0 fixes the same cars read 1.5–5 times less yaw above 30 FPS.
-
-## Still not reversed
-
-- `CVehicle::ProcessBikeWheel` `0x6D73B0` lateral path (the bike note covers
-  pitch). Expected to mirror `ProcessWheel`; left alone because the bike
-  measured within 5–10% of 30 FPS with the car fixes only.
-- Why a bike at rest in the air stays there above 30 FPS (previous section).
-- `CVehicle::ProcessWheel` off-throttle threshold: understood, deliberately
-  left alone (audit).
-- `CBoat::ProcessControl` and the boat branch of `FlyingControl`: boats also
-  get the `0.99` per frame; excluded from the fix by scope, not because they
-  were shown to be clean.

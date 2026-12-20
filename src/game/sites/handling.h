@@ -11,6 +11,16 @@
 
 namespace hff {
 
+// Original-rate physics for riderless bikes and cars resting on their roofs.
+constexpr uintptr_t kPhysicalProcessCollision = 0x0054DFB0;
+constexpr uintptr_t kPhysicalProcessShift = 0x0054DB10;
+constexpr std::array<uint8_t, 8> kExpectedPhysicalProcessCollision{
+    0x6A, 0xFF, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00
+};
+constexpr std::array<uint8_t, 6> kExpectedPhysicalProcessShift{
+    0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8
+};
+
 // Turn air resistance. `CPhysical::ApplyAirResistance` (0x544C40) takes the
 // vehicle branch for every entity of type vehicle and multiplies
 // `m_vecMoveSpeed` by `pow(1 - |v| * m_fAirResistance, ms_fTimeStep)`, which
@@ -19,8 +29,8 @@ namespace hff {
 // rate at 30 FPS and `0.99^300` at 300, so a car sheds its rotation ten times
 // faster and reads as heavy and understeering. The function is reached from
 // `CPhysical::ProcessControl` by every vehicle class. The car fix keys on the
-// leaf class at +0x594 and the wheel contact count and leaves trains and a
-// car or bike in the air with the stock constant; aircraft have a switch of
+// leaf class at +0x594. Only trailers require wheel contact for this
+// correction. Trains keep the stock constant. Aircraft have a switch of
 // their own, below, because they need a second correction with it, and boats
 // take theirs from the boat handling fix, with the planing in `water.h`.
 //

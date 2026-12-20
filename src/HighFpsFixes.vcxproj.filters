@@ -106,6 +106,9 @@
     <ClCompile Include="game\vehicles.cpp">
       <Filter>game</Filter>
     </ClCompile>
+    <ClCompile Include="game\physical_step.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
     <ClCompile Include="audio\ambience.cpp">
       <Filter>audio</Filter>
     </ClCompile>
@@ -190,6 +193,9 @@
     <ClCompile Include="vehicles\rest.cpp">
       <Filter>vehicles</Filter>
     </ClCompile>
+    <ClCompile Include="vehicles\roof_rocking.cpp">
+      <Filter>vehicles</Filter>
+    </ClCompile>
     <ClCompile Include="vehicles\sinking.cpp">
       <Filter>vehicles</Filter>
     </ClCompile>
@@ -272,6 +278,9 @@
       <Filter>world</Filter>
     </ClCompile>
     <ClCompile Include="world\lightning.cpp">
+      <Filter>world</Filter>
+    </ClCompile>
+    <ClCompile Include="world\periodic_checks.cpp">
       <Filter>world</Filter>
     </ClCompile>
     <ClCompile Include="world\particle_emission.cpp">
@@ -419,6 +428,9 @@
     <ClInclude Include="game\vehicles.h">
       <Filter>game</Filter>
     </ClInclude>
+    <ClInclude Include="game\physical_step.h">
+      <Filter>game</Filter>
+    </ClInclude>
     <ClInclude Include="audio\ambience.h">
       <Filter>audio</Filter>
     </ClInclude>
@@ -503,6 +515,9 @@
     <ClInclude Include="vehicles\rest.h">
       <Filter>vehicles</Filter>
     </ClInclude>
+    <ClInclude Include="vehicles\roof_rocking.h">
+      <Filter>vehicles</Filter>
+    </ClInclude>
     <ClInclude Include="vehicles\sinking.h">
       <Filter>vehicles</Filter>
     </ClInclude>
@@ -585,6 +600,9 @@
       <Filter>world</Filter>
     </ClInclude>
     <ClInclude Include="world\lightning.h">
+      <Filter>world</Filter>
+    </ClInclude>
+    <ClInclude Include="world\periodic_checks.h">
       <Filter>world</Filter>
     </ClInclude>
     <ClInclude Include="world\particle_emission.h">

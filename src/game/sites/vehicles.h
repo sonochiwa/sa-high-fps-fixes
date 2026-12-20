@@ -6,6 +6,12 @@
 
 namespace hff {
 
+// CAutomobile::ProcessControl starts with sub esp, 0xD8.
+constexpr uintptr_t kAutomobileControl = 0x006B1880;
+constexpr std::array<uint8_t, 6> kExpectedAutomobileControl{
+    0x81, 0xEC, 0xD8, 0x00, 0x00, 0x00
+};
+
 // Helicopter rotor: the two per-frame spin-up steps in
 // `CHeli::ProcessFlyingCarStuff`, a fraction of the final rotor speed whose
 // operand is read through the instruction at 0x6C4EFE.

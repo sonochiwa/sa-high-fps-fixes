@@ -22,6 +22,8 @@ struct ScenarioList {
 
 ScenarioList WorldScenarios();
 ScenarioList VehicleScenarios();
+ScenarioList BikeScenarios();
+ScenarioList RollScenarios();
 ScenarioList AircraftScenarios();
 ScenarioList PedScenarios();
 ScenarioList ScriptScenarios();

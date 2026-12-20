@@ -72,6 +72,7 @@ constexpr size_t kPhysicalTurnSpeed = 0x50;
 constexpr size_t kPhysicalMass = 0x8C;
 constexpr size_t kPhysicalTurnMass = 0x90;
 constexpr size_t kPhysicalCentreOfMass = 0xA4;
+constexpr size_t kPhysicalCollisionCount = 0xB9;
 constexpr size_t kPhysicalAttachedTo = 0xFC;
 
 // CPed.

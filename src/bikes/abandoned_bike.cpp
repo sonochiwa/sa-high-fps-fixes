@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "core/timestep.h"
 #include "game/addresses.h"
+#include "game/physical_step.h"
 #include "game/sites/bikes.h"
 #include "game/vehicles.h"
 
@@ -49,8 +50,6 @@ struct AbandonedBikeState {
 
 constexpr uint32_t kStaleStepMs = 500;
 
-DetourPatch g_abandonedBikeCollisionPatch{};
-DetourPatch g_abandonedBikeShiftPatch{};
 DetourPatch g_abandonedBikeRwFramePatch{};
 DetourPatch g_abandonedBikePreRenderPatch{};
 DetourPatch g_abandonedBikeRenderPatch{};
@@ -195,45 +194,6 @@ bool ShouldRunAbandonedBikePhysicsStep() {
     }
 }
 
-void CallAbandonedBikePhysicsStep(const DetourPatch& patch, void* entity) {
-    const ScopedOriginalTimeStep timeStepScope;
-    reinterpret_cast<ThisCallVoidFn>(patch.gateway)(entity);
-}
-
-// On the frames between two steps the entity's collision and shift are skipped
-// as well, and it is marked as resting in a safe position so CWorld does not
-// retry them.
-void SkipAbandonedBikeStep(void* physical) {
-    __try {
-        *reinterpret_cast<uint8_t*>(
-            reinterpret_cast<uintptr_t>(physical) + kEntityFlags) |= 0x20;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-}
-
-void StepAbandonedBikePart(const DetourPatch& patch, void* physical) {
-    auto* state = SteppingThisFrame(physical);
-    if (!state) {
-        reinterpret_cast<ThisCallVoidFn>(patch.gateway)(physical);
-        return;
-    }
-    if (!state->tick) {
-        SkipAbandonedBikeStep(physical);
-        return;
-    }
-    CallAbandonedBikePhysicsStep(patch, physical);
-    state->valid = state->previousCaptured
-                && CopyEntityTransform(physical, state->current);
-}
-
-void __fastcall HookedPhysicalProcessCollision(void* physical, void*) {
-    StepAbandonedBikePart(g_abandonedBikeCollisionPatch, physical);
-}
-
-void __fastcall HookedPhysicalProcessShift(void* physical, void*) {
-    StepAbandonedBikePart(g_abandonedBikeShiftPatch, physical);
-}
-
 // The transform to draw an abandoned bike at, or false when it is drawn where
 // its physics left it.
 bool AbandonedBikeRenderTransform(void* bike, Transform& out) {
@@ -336,25 +296,7 @@ bool InstallAbandonedBikeRenderHooks() {
 }
 
 bool InstallAbandonedBikeStepHooks(PatchSet& patches) {
-    if (!patches.Track(
-            InstallDetour(g_abandonedBikeCollisionPatch,
-                          kPhysicalProcessCollision,
-                          &HookedPhysicalProcessCollision,
-                          kExpectedPhysicalProcessCollision.data(),
-                          kExpectedPhysicalProcessCollision.size()),
-            g_abandonedBikeCollisionPatch)) {
-        Log("Abandoned bike physics step skipped: ProcessCollision entry does "
-            "not match GTA SA 1.0 US.");
-        return false;
-    }
-    if (!patches.Track(
-            InstallDetour(g_abandonedBikeShiftPatch, kPhysicalProcessShift,
-                          &HookedPhysicalProcessShift,
-                          kExpectedPhysicalProcessShift.data(),
-                          kExpectedPhysicalProcessShift.size()),
-            g_abandonedBikeShiftPatch)) {
-        Log("Abandoned bike physics step skipped: ProcessShift entry does not "
-            "match GTA SA 1.0 US.");
+    if (!EnsurePhysicalStepHooks(patches)) {
         return false;
     }
     if (!patches.Track(
@@ -371,6 +313,19 @@ bool InstallAbandonedBikeStepHooks(PatchSet& patches) {
 }
 
 } // namespace
+
+bool ProcessAbandonedBikePart(const DetourPatch& patch, void* physical) {
+    auto* state = SteppingThisFrame(physical);
+    if (!state) {
+        return false;
+    }
+    RunPhysicalStep(patch, physical, state->tick);
+    if (state->tick) {
+        state->valid = state->previousCaptured
+                    && CopyEntityTransform(physical, state->current);
+    }
+    return true;
+}
 
 bool ProcessAbandonedBikeControl(void* bike, const DetourPatch& processControl) {
     if (!g_abandonedBikePhysicsStepEnabled) {
@@ -408,7 +363,7 @@ bool ProcessAbandonedBikeControl(void* bike, const DetourPatch& processControl) 
     state->lastStepMs = Now();
     state->valid = false;
     state->previousCaptured = CopyEntityTransform(bike, state->previous);
-    CallAbandonedBikePhysicsStep(processControl, bike);
+    RunPhysicalStep(processControl, bike, true);
     return true;
 }
 

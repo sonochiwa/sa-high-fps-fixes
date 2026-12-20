@@ -6,7 +6,17 @@
 
 namespace hff {
 
+// CBike::ProcessControl zeros all motion below 0.005 on each axis.
+// In free fall gravity adds only 0.008 * timestep to vertical speed.
+constexpr uintptr_t kBikeVerticalRest = 0x006BC129;
+constexpr uintptr_t kBikeVerticalRestReturn = 0x006BC12F;
+constexpr std::array<uint8_t, 6> kExpectedBikeVerticalRest{
+    0xD8, 0x1D, 0x4C, 0x8B, 0x85, 0x00
+};
+
 // CBike fields.
+constexpr size_t kBikeVehicleFlags = 0x428;
+constexpr uint8_t kBikeHandbrake = 0x20;
 constexpr size_t kBikeLeanMatrixCalculated = 0x5C8;
 constexpr size_t kBikeLeanMatrix = 0x5CC;
 constexpr size_t kBikeFlags = 0x614;
@@ -17,20 +27,12 @@ constexpr size_t kBikeWheelContactTimers = 0x730;
 // The per-entity steps an abandoned bike runs at the original rate, and the
 // render calls that draw it interpolated between two of those steps.
 constexpr uintptr_t kBikeProcessControl = 0x006B9250;
-constexpr uintptr_t kPhysicalProcessCollision = 0x0054DFB0;
-constexpr uintptr_t kPhysicalProcessShift = 0x0054DB10;
 constexpr uintptr_t kEntityUpdateRwMatrix = 0x00446F90;
 constexpr uintptr_t kEntityUpdateRwFrame = 0x00532B00;
 constexpr uintptr_t kBikePreRender = 0x006BD090;
 constexpr uintptr_t kBikeRender = 0x006BDE20;
 constexpr std::array<uint8_t, 7> kExpectedBikeProcessControl{
     0x6A, 0xFF, 0x68, 0xEB, 0x82, 0x84, 0x00
-};
-constexpr std::array<uint8_t, 8> kExpectedPhysicalProcessCollision{
-    0x6A, 0xFF, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00
-};
-constexpr std::array<uint8_t, 6> kExpectedPhysicalProcessShift{
-    0x55, 0x8B, 0xEC, 0x83, 0xE4, 0xF8
 };
 constexpr std::array<uint8_t, 5> kExpectedEntityUpdateRwFrame{
     0x8B, 0x41, 0x18, 0x85, 0xC0
@@ -40,6 +42,15 @@ constexpr std::array<uint8_t, 7> kExpectedBikePreRender{
 };
 constexpr std::array<uint8_t, 6> kExpectedBikeRender{
     0x51, 0x56, 0x8D, 0x44, 0x24, 0x04
+};
+
+// CVehicle::ProcessBikeWheel stores -contactSpeedRight / wheelsOnGround
+// before testing the burst tyre flag. edi is the bike, [esp+60h] the
+// contact point and [esp+64h] the wheel count. Preserve the cmp flags.
+constexpr uintptr_t kBikeLateralSlip = 0x006D74F1;
+constexpr uintptr_t kBikeLateralSlipReturn = 0x006D74F7;
+constexpr std::array<uint8_t, 6> kExpectedBikeLateralSlip{
+    0xD9, 0xE0, 0xD9, 0x54, 0x24, 0x58
 };
 
 // Bike takeoff pitch. `CPhysical::ApplyTurnForce` changes the angular velocity

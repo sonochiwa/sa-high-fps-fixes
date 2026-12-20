@@ -13,6 +13,26 @@ namespace hff::world {
 namespace {
 
 std::array<SitePatch, 3> g_fireGatePatches{};
+SitePatch g_gridPatch{};
+
+// Skipping calls alone would repeatedly age the same subset of cells
+// whenever the frame rate is an even multiple of 30.
+__declspec(naked) void FireGridThunk() {
+    __asm {
+        push kFrameTickFireGrid
+        call FrameTick
+        add esp, 4
+        test eax, eax
+        jz skipped
+        push kFrameTickFireGrid
+        call FrameTickCount
+        add esp, 4
+        mov ecx, eax
+        jmp kFireGridContinue
+    skipped:
+        ret
+    }
+}
 
 // Entered with the freshly drawn random number in eax, replacing
 // `test al,<mask> / jne skip`. One decision a frame covers every fire and all
@@ -101,6 +121,11 @@ bool InstallFireSpreadFix() {
                 "GTA SA 1.0 US.");
             return false;
         }
+    }
+    if (!patches.Track(InstallJump(g_gridPatch, kFireGridUpdate, &FireGridThunk,
+                                   kExpectedFireGridUpdate), g_gridPatch)) {
+        Log("Fire spread fix skipped: unexpected creeping fire update.");
+        return false;
     }
     ResetFrameTicks();
     patches.Commit();

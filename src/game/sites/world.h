@@ -212,4 +212,56 @@ constexpr std::array<uint8_t, 5> kExpectedLightningFrameRead{
     0xA1, 0x4C, 0xCB, 0xB7, 0x00
 };
 
+// CCreepingFire::Update visits one of 1024 cells per frame. The low
+// ten bits of ecx must advance by one on each visit, even at 300 FPS.
+constexpr uintptr_t kFireGridUpdate = 0x00539CE0;
+constexpr uintptr_t kFireGridContinue = 0x00539CE6;
+constexpr std::array<uint8_t, 6> kExpectedFireGridUpdate{
+    0x8B, 0x0D, 0x4C, 0xCB, 0xB7, 0x00
+};
+
+// CBirds::Update checks for a flock on frame 6 of 512. The next
+// instructions mask edx with 511 and compare it with 6.
+constexpr uintptr_t kBirdFrameRead = 0x0071238F;
+constexpr std::array<uint8_t, 6> kExpectedWorldFrameEdx{
+    0x8B, 0x15, 0x4C, 0xCB, 0xB7, 0x00
+};
+
+// CCarAI::UpdateCarAI recomputes patrol cruise speed on frame 14 of
+// 16. The speed is max(1, 10 - nearby dealers and gang members).
+constexpr uintptr_t kPatrolFrameRead = 0x00420553;
+
+// CGame::Process calls CRoadBlocks::GenerateRoadBlocks. The dynamic
+// node ranges and the 16 script slots must follow the same frame index.
+constexpr uintptr_t kRoadBlockCall = 0x0053C1C6;
+constexpr uintptr_t kGenerateRoadBlocks = 0x004629E0;
+constexpr uintptr_t kDynamicBlockRead = 0x00462A6E;
+constexpr uintptr_t kScriptBlockRead = 0x00462D9F;
+constexpr std::array<uint8_t, 6> kExpectedDynamicBlockRead{
+    0x8B, 0x0D, 0x4C, 0xCB, 0xB7, 0x00
+};
+constexpr std::array<uint8_t, 6> kExpectedScriptBlockRead{
+    0x8B, 0x35, 0x4C, 0xCB, 0xB7, 0x00
+};
+
+// CPlayerPed::ProcessControl checks for stragglers on frame 0 of 128.
+// The following jne skips both CJ's call and the random reply draws.
+constexpr uintptr_t kGroupFrameTest = 0x0060F701;
+constexpr std::array<uint8_t, 7> kExpectedGroupFrameTest{
+    0xF6, 0x05, 0x4C, 0xCB, 0xB7, 0x00, 0x7F
+};
+
+// CPickups::Update decrements two six-frame counters. A new press
+// skips the first decrement. Aiming clears the buffer after both.
+constexpr uintptr_t kCollectRead = 0x00458ECB;
+constexpr uintptr_t kWeaponPickupRead = 0x00458EE1;
+constexpr uintptr_t kCollectBuffer = 0x0097D644;
+constexpr uintptr_t kWeaponPickupTimer = 0x0097D640;
+constexpr std::array<uint8_t, 5> kExpectedCollectRead{
+    0xA1, 0x44, 0xD6, 0x97, 0x00
+};
+constexpr std::array<uint8_t, 5> kExpectedWeaponPickupRead{
+    0xA1, 0x40, 0xD6, 0x97, 0x00
+};
+
 } // namespace hff

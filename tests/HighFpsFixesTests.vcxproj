@@ -93,9 +93,11 @@
     <ClCompile Include="game.cpp" />
     <ClCompile Include="harness.cpp" />
     <ClCompile Include="aircraft_scenarios.cpp" />
+    <ClCompile Include="bike_scenarios.cpp" />
     <ClCompile Include="ped_scenarios.cpp" />
     <ClCompile Include="scenario_tools.cpp" />
     <ClCompile Include="scenarios.cpp" />
+    <ClCompile Include="roll_scenarios.cpp" />
     <ClCompile Include="script_scenarios.cpp" />
     <ClCompile Include="vehicle_scenarios.cpp" />
     <ClCompile Include="world_scenarios.cpp" />

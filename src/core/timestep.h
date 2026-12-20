@@ -30,6 +30,9 @@ enum FrameTickSlot : int32_t {
     kFrameTickAmbience,
     kFrameTickScripts,
     kFrameTickAirstripLight,
+    kFrameTickFireGrid,
+    kFrameTickWorldChecks,
+    kFrameTickRoof,
     kFrameTickSlots,
 };
 void ResetFrameTicks();

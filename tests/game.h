@@ -53,6 +53,21 @@ constexpr uintptr_t kTimerPauseModeTime = 0xB7CB7C;
 constexpr uintptr_t kTimerNonClipped = 0xB7CB80;
 constexpr uintptr_t kTimerTime = 0xB7CB84;
 
+// Fire grid, pickups, birds, group calls and police checks.
+constexpr uintptr_t kFireGrid = 0xB71B68;
+constexpr uintptr_t kCollectBuffer = 0x97D644;
+constexpr uintptr_t kWeaponPickupTimer = 0x97D640;
+constexpr uintptr_t kClockHour = 0xB70153;
+constexpr uintptr_t kBirdCount = 0xC6A8A4;
+constexpr uintptr_t kBirdAttempt = 0x7123A4;
+constexpr uintptr_t kBirdSkip = 0x712632;
+constexpr uintptr_t kGroupAttempt = 0x60F70E;
+constexpr uintptr_t kScriptBlockActive = 0xA43AD0;
+constexpr uintptr_t kScriptBlockSafe = 0xA43AD1;
+constexpr uintptr_t kGangArea = 0xC0BC5C;
+constexpr uintptr_t kUpdateCarAI = 0x41DA30;
+constexpr size_t kCruiseSpeed = 0x3D0;
+
 // CRadar::DrawMap and CRadar::DrawBlips, which CHud::DrawRadar calls in that
 // order; this harness does not render, so a scenario that needs the radar
 // calls them itself. DrawMap sets the radar's range and origin that DrawBlips

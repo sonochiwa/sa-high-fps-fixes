@@ -1,5 +1,9 @@
 #include "scenario_tools.h"
 
+#include "core/hook.h"
+
+#include "MinHook.h"
+
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -184,7 +188,158 @@ bool Step(const Frame& frame) {
 }
 }  // namespace teargas
 
+namespace world_timers {
+constexpr size_t kCells = 32 * 32;
+uint8_t g_grid[kCells]{};
+uint32_t g_collectFrames{};
+uint32_t g_weaponFrames{};
+
+bool Start() {
+    auto* grid = reinterpret_cast<uint8_t*>(game::kFireGrid);
+    std::memcpy(g_grid, grid, kCells);
+    std::memset(grid, 4, kCells);
+    game::At<int32_t>(game::kCollectBuffer) = 6;
+    game::At<int32_t>(game::kWeaponPickupTimer) = 6;
+    // The first decrement runs between Start and the first Step.
+    g_collectFrames = g_weaponFrames = 1;
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    if (game::At<int32_t>(game::kCollectBuffer)) {
+        ++g_collectFrames;
+    }
+    if (game::At<int32_t>(game::kWeaponPickupTimer)) {
+        ++g_weaponFrames;
+    }
+    if (!At(frame, 1.0f)) {
+        return false;
+    }
+    auto* grid = reinterpret_cast<uint8_t*>(game::kFireGrid);
+    int cleared = 0;
+    for (size_t i = 0; i < kCells; ++i) {
+        cleared += grid[i] == 0;
+    }
+    std::memcpy(grid, g_grid, kCells);
+    Record("world_timers", "cleared_cells", cleared);
+    Record("world_timers", "collect_ms", g_collectFrames * 1000.0 / frame.fps);
+    Record("world_timers", "weapon_ms", g_weaponFrames * 1000.0 / frame.fps);
+    return true;
+}
+}  // namespace world_timers
+
+// Count entry to the two checks over one 512-frame cycle. Bypass flock
+// creation so a random flock cannot fill the pool and suppress later draws.
+namespace world_checks {
+using game::kBirdSkip;
+uint32_t g_birds{};
+uint32_t g_calls{};
+void* g_groupOriginal{};
+uint8_t g_hour{};
+
+__declspec(naked) void Birds() {
+    __asm {
+        inc g_birds
+        jmp kBirdSkip
+    }
+}
+
+__declspec(naked) void Group() {
+    __asm {
+        pushfd
+        inc g_calls
+        popfd
+        jmp g_groupOriginal
+    }
+}
+
+bool Start() {
+    g_birds = g_calls = 0;
+    auto* birds = reinterpret_cast<void*>(game::kBirdAttempt);
+    auto* group = reinterpret_cast<void*>(game::kGroupAttempt);
+    hff::ThreadFreezeLock lock;
+    if (MH_CreateHook(birds, &Birds, nullptr) != MH_OK) {
+        return false;
+    }
+    if (MH_CreateHook(group, &Group, &g_groupOriginal) != MH_OK) {
+        MH_RemoveHook(birds);
+        return false;
+    }
+    if (MH_EnableHook(birds) != MH_OK || MH_EnableHook(group) != MH_OK) {
+        MH_RemoveHook(birds);
+        MH_RemoveHook(group);
+        return false;
+    }
+    g_hour = game::At<uint8_t>(game::kClockHour);
+    game::At<uint8_t>(game::kClockHour) = 12;
+    game::At<uint32_t>(game::kBirdCount) = 0;
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    game::At<uint8_t>(game::kClockHour) = 12;
+    game::At<uint32_t>(game::kBirdCount) = 0;
+    if (!At(frame, 512.0f / 30.0f)) {
+        return false;
+    }
+    hff::ThreadFreezeLock lock;
+    MH_RemoveHook(reinterpret_cast<void*>(game::kBirdAttempt));
+    MH_RemoveHook(reinterpret_cast<void*>(game::kGroupAttempt));
+    game::At<uint8_t>(game::kClockHour) = g_hour;
+    Record("world_checks", "flock_attempts", g_birds);
+    Record("world_checks", "group_checks", g_calls);
+    return true;
+}
+}  // namespace world_checks
+
+// A script roadblock far from the player gets marked safe on its slot's
+// turn. Reset that bit after each visit. Give a cruising patrol a speed
+// outside the 1..10 range to detect a fresh scan whatever the ped count.
+namespace police {
+uint8_t* g_car{};
+int g_patrol{};
+int g_blocks{};
+
+bool Start() {
+    g_car = game::SpawnVehicle(596);
+    if (!g_car || game::At<uint8_t>(game::kScriptBlockActive)) {
+        return false;
+    }
+    g_patrol = g_blocks = 0;
+    game::At<uint8_t>(game::kScriptBlockSafe) = 0;
+    game::At<uint8_t>(game::kScriptBlockActive) = 1;
+    return true;
+}
+
+bool Step(const Frame& frame) {
+    auto& safe = game::At<uint8_t>(game::kScriptBlockSafe);
+    g_blocks += safe != 0;
+    safe = 0;
+    auto& gang = game::At<uint8_t>(game::kGangArea);
+    const auto saved = gang;
+    gang = 1;
+    Field<uint8_t>(g_car, game::kVehicleEngineByte) |= 1;
+    Field<uint8_t>(g_car, game::kEntityStatus) = (3 << 3) | 2;
+    Field<uint8_t>(g_car, game::kAutoPilotMission) = 1;
+    auto& speed = Field<uint8_t>(g_car, game::kCruiseSpeed);
+    speed = 20;
+    reinterpret_cast<void(__cdecl*)(void*)>(game::kUpdateCarAI)(g_car);
+    gang = saved;
+    g_patrol += speed >= 1 && speed <= 10;
+    if (!At(frame, 3.2f)) {
+        return false;
+    }
+    game::At<uint8_t>(game::kScriptBlockActive) = 0;
+    Record("police", "patrol_scans", g_patrol);
+    Record("police", "block_scans", g_blocks);
+    return true;
+}
+}  // namespace police
+
 const harness::Scenario kList[] = {
+    {"police", police::Start, police::Step, nullptr},
+    {"world_timers", world_timers::Start, world_timers::Step, nullptr},
+    {"world_checks", world_checks::Start, world_checks::Step, nullptr},
     {"timer", timer::Start, timer::Step, nullptr},
     {"countdown", countdown::Start, countdown::Step, nullptr},
     {"burning", burning::Start, burning::Step, nullptr},

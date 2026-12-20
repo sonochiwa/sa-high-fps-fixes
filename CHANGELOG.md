@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Extended `wheelSlipRate` to motorcycle handbrake turns. At high frame
+  rates the front tyre turned the bike too quickly at the start of a slide.
+
+- Extended `turnAirResistance` to airborne cars, motorcycles, bicycles,
+  quads and monster trucks. Cars now retain enough rotation to finish a
+  barrel roll or roll back onto their wheels after a roof impact.
+- Added `roofRocking` to restore steering response when the player's car
+  rests on its roof.
+- Fixed motorcycles and bicycles hanging in the air when dropped from
+  rest with `restThreshold` enabled.
+- Extended `fireSpread` to the delay before a patch of ground can burn again.
+- Added `pickupTimers` to keep the original 200 ms pickup windows.
+- Added `birdSpawns`, `groupCalls` and `policeChecks` to restore the intervals
+  between attempts to spawn flocks, calls to trailing group members,
+  patrol speed updates and roadblock checks.
+
 ## 1.10.0
 
 - Added `boatHandling`: boats rise onto the plane, reach their top speed and

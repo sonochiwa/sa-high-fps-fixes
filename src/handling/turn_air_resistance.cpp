@@ -34,10 +34,8 @@ bool g_groundVehicleTurnResistance{};
 bool g_aircraftTurnResistance{};
 bool g_boatTurnResistance{};
 
-// Which correction the vehicle the air resistance is applied to takes: a car
-// or bike with a wheel on the ground, an aircraft, a boat, or none. A car in
-// the air rotates as it did before these fixes, and trains keep the stock
-// damping.
+// Cars need the same damping after takeoff. With the stock factor a Banshee
+// that rolls 370 degrees in two seconds at 30 FPS manages only 81 at 300.
 TurnDamping ClassifyTurnDamping(const uint8_t* physical) {
     __try {
         if ((physical[kEntityTypeAndStatus] & 7) != kEntityTypeVehicle) {
@@ -47,12 +45,11 @@ TurnDamping ClassifyTurnDamping(const uint8_t* physical) {
         case kVehicleSubClassAutomobile:
         case kVehicleSubClassMonsterTruck:
         case kVehicleSubClassQuad:
-        case kVehicleSubClassTrailer:
-            return physical[kAutomobileContactWheels] > 0
-                ? TurnDamping::groundVehicle : TurnDamping::stock;
         case kVehicleSubClassBike:
         case kVehicleSubClassBmx:
-            return physical[kBikeContactWheels] > 0
+            return TurnDamping::groundVehicle;
+        case kVehicleSubClassTrailer:
+            return physical[kAutomobileContactWheels] > 0
                 ? TurnDamping::groundVehicle : TurnDamping::stock;
         case kVehicleSubClassHeli:
         case kVehicleSubClassPlane:
@@ -228,7 +225,7 @@ bool InstallTurnAirResistanceFix() {
     char installed[160];
     std::snprintf(installed, sizeof(installed),
                   "Installed %.0f%% timestep-scaled turn air resistance for "
-                  "cars and bikes with a wheel on the ground.",
+                  "cars, bikes, quads and monster trucks, and grounded trailers.",
                   g_turnAirResistanceStrength * 100.0f);
     Log(installed);
     return true;

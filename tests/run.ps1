@@ -5,6 +5,9 @@
 #       [-Fps 30,300] [-Modes stock,fixed] [-Settings physics.carSteering=60,physics.burnout=off]
 #       [-TimeoutSeconds 240]
 #
+# Run -Scenarios menu separately. It measures real time, using -Fps as
+# pauseMenu caps, and checks both positions of the in-game limiter.
+#
 # Two test copies of the game, side by side in the folder given by -Copies or
 # HFF_TEST_COPIES, hold an ASI loader, SilentPatch and Borderless Mode:
 # "hff test stock" without the plugin and "hff test fixed" with
@@ -45,6 +48,11 @@ if (!$Modes.Count -or !$Scenarios.Count -or !$Fps.Count -or @($Fps | Where-Objec
 foreach ($mode in $Modes) { if ($mode -cnotin 'stock','fixed') { throw "Invalid mode $mode." } }
 foreach ($scenario in $Scenarios) {
     if (!$requiredMetrics.ContainsKey($scenario)) { throw "Missing metric contract for $scenario." }
+}
+$menuTest = $Scenarios -contains 'menu'
+if ($menuTest -and ($Scenarios.Count -ne 1 -or $CompareStock30 -or $Settings.Count -or
+                    @($Fps | Where-Object { [int]$_ -lt 20 -or [int]$_ -gt 1000 }).Count)) {
+    throw 'Use -Scenarios menu alone with -Fps 20..1000 and default settings.'
 }
 if ($CompareStock30 -and ('stock' -notin $Modes -or 'fixed' -notin $Modes -or 30 -notin $Fps)) {
     throw 'CompareStock30 requires stock and fixed modes with 30 FPS.'
@@ -201,6 +209,10 @@ try {
                 $busy = Test-UserBusy
                 if ($busy) { Write-Host "Stopped: $busy."; exit 2 }
                 Write-Host ("{0,-13} {1,-6} {2,4} FPS" -f $scenario, $mode, $rate)
+                if ($menuTest -and $mode -eq 'fixed') {
+                    $ini = Join-Path (Get-Copy $mode).Scripts 'HighFpsFixes.ini'
+                    [IO.File]::WriteAllLines($ini, ($testIni -replace '^pauseMenu = .*$', "pauseMenu = $rate"))
+                }
                 $lines = @(Invoke-Run $scenario $rate $mode)
                 try {
                     $values = Read-Measurements $scenario $lines
@@ -236,11 +248,14 @@ try {
             $verdict = 'ok'
             foreach ($rate in $Fps) {
                 $value = $table[$key]["fixed $rate"]
+                if ($menuTest) {
+                    $reference = if ($key -eq 'menu pause_on') { [Math]::Min(30, [int]$rate) } else { [int]$rate }
+                }
                 if ($null -eq $value -or $null -eq $reference) { $verdict = 'missing'; break }
                 if (!(Test-Measurement $key $reference $value $Tolerance)) { $verdict = 'DIFFERS'; break }
             }
             if ($verdict -ne 'ok') { $failed++ }
-            elseif (!$CompareStock30 -and $Fps.Count -eq 1) { $verdict = 'recorded' }
+            elseif (!$menuTest -and !$CompareStock30 -and $Fps.Count -eq 1) { $verdict = 'recorded' }
         }
         if ($key -match ' (skipped|run_failed|timeout)$') {
             $verdict = 'FAILED'

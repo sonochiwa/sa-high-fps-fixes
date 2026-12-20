@@ -49,6 +49,7 @@ size_t g_current = 0;
 int g_fps = 30;
 bool g_interactive = false;
 bool g_stockPreview = false;
+bool g_menuTest = false;
 Phase g_phase = Phase::kBoot;
 uint32_t g_phaseFrames = 0;
 FILE* g_results = nullptr;
@@ -207,7 +208,63 @@ void Advance() {
     ++g_phaseFrames;
 }
 
+// Menu pacing uses wall time, so keep the original timer and count pad
+// updates while the same menu is visible. Test both limiter preferences.
+void MeasureMenus() {
+    static int sample = 0;
+    static int frames = 0;
+    static ULONGLONG start = 0;
+    static uint8_t saved = 0;
+    static bool leaving = false;
+    const auto state = game::GameState();
+    if (g_phase == Phase::kDone) { return; }
+    if (state != game::kStateFrontendIdle && state != game::kStatePlaying) {
+        SkipToNewGame();
+        return;
+    }
+    const bool front = state == game::kStateFrontendIdle;
+    if (front && leaving) {
+        SkipToNewGame();
+        return;
+    }
+    if (!game::At<uint8_t>(game::kMenuActive)) {
+        if (!front) { game::At<uint8_t>(game::kMenuActivateNextFrame) = 1; }
+        return;
+    }
+    auto& preference = game::At<uint8_t>(game::kFrameLimiterPreference);
+    const auto now = GetTickCount64();
+    if (!start) {
+        if (!sample) { saved = preference; }
+        preference = static_cast<uint8_t>(sample);
+        start = now;
+        frames = 0;
+        return;
+    }
+    if (now - start < 500) { return; }
+    static ULONGLONG first = 0;
+    if (frames == 0) { first = now; }
+    ++frames;
+    if (now - first < 1200) { return; }
+    const char* metric = front ? (sample ? "frontend_on" : "frontend_off")
+                               : (sample ? "pause_on" : "pause_off");
+    Record("menu", metric,
+           (frames - 1) * 1000.0 / static_cast<double>(now - first));
+
+    start = 0;
+    if (++sample == 2) {
+        preference = saved;
+        sample = 0;
+        if (front) { leaving = true; }
+        else { Finish(); }
+    }
+}
+
 void __cdecl UpdatePadsHook() {
+    if (g_menuTest) {
+        MeasureMenus();
+        g_updatePads();
+        return;
+    }
     SkipToNewGame();
     g_updatePads();
     if (g_interactive || game::GameState() != game::kStatePlaying || g_phase != Phase::kRun) {
@@ -223,7 +280,7 @@ void __cdecl UpdatePadsHook() {
 }
 
 void __cdecl GameProcessHook() {
-    if (game::GameState() == game::kStatePlaying) {
+    if (!g_menuTest && game::GameState() == game::kStatePlaying) {
         Advance();
     }
     g_gameProcess();
@@ -234,7 +291,7 @@ void __cdecl GameProcessHook() {
 // the machine draws. Everything else is done as the game does it.
 void __cdecl TimerUpdateHook() {
     using game::At;
-    if (g_interactive || game::GameState() != game::kStatePlaying || g_phase == Phase::kDone) {
+    if (g_menuTest || g_interactive || game::GameState() != game::kStatePlaying || g_phase == Phase::kDone) {
         g_timerUpdate();
         return;
     }
@@ -302,7 +359,8 @@ bool Install() {
         return false;
     }
     g_results = _wfsopen(ModulePath(L".txt").c_str(), L"w", _SH_DENYNO);
-    if (!ParseScenarios(list)) {
+    g_menuTest = list == L"menu";
+    if (!g_menuTest && !ParseScenarios(list)) {
         Note("error unknown scenario");
         return false;
     }

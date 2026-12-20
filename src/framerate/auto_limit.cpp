@@ -152,8 +152,8 @@ void EndAutoLimit() {
 
 // Holds a menu frame until 1/limit of a second has passed since the
 // previous one. The game's own limiter does not hold menu frames: with its
-// gate open and `RsGlobal.frameLimit` at 200 the pause menu still drew about
-// 2700 frames a second, and the front end has no limiter at all. Waits the
+// gate forced open the pause menu can still run uncapped when the saved
+// preference is off. The front end has no limiter at all. Waits the
 // way that limiter does, by spinning, so the pace is exact at any limit.
 void PaceMenuFrame(int limit) {
     static LARGE_INTEGER frequency{};
@@ -199,11 +199,12 @@ void __cdecl ProcessAutoFpsLimit() {
 // Runs on every frame a menu is drawn: the front end, the pause menu, and
 // the SA-MP menu, during which the game keeps running.
 void __cdecl OnPauseMenuBackground() {
-    // The front end has no game limiter. Only use the live limit when its
-    // gate is active, otherwise an unused stock value can cap the menu.
+    // During front-end idle the preference may be on, but WinMain never
+    // consults RsGlobal.frameLimit. Its stock 30 must not cap this menu.
+    const bool frontend = *reinterpret_cast<const int32_t*>(kGameState) == kStateFrontendIdle;
     const bool active = g_autoLimitActive || FrameLimitHoldsGate()
         || !g_autoLimitTogglesGate || *reinterpret_cast<const uint8_t*>(kFrameLimiterPreference);
-    const int limit = MenuFrameLimit(g_autoLimit.pauseMenu, ReadFrameLimit(), active);
+    const int limit = MenuFrameLimit(g_autoLimit.pauseMenu, ReadFrameLimit(), active, frontend);
     PaceMenuFrame(limit);
 }
 

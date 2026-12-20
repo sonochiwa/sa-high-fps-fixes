@@ -44,6 +44,9 @@ constexpr uintptr_t kPads = 0x00B73458;
 constexpr uintptr_t kCutsceneRunning = 0x00B5F851;
 constexpr uintptr_t kCameraWideScreenOn = 0x00B6F065;
 constexpr uintptr_t kGameCurrentArea = 0x00B72914;
+// WinMain draws the main menu outside the gameplay limiter loop.
+constexpr uintptr_t kGameState = 0x00C8D4C0;
+constexpr int32_t kStateFrontendIdle = 7;
 constexpr uintptr_t kFrameLimit = 0x00C1704C;
 // `FrontEndMenuManager.m_bPrefsFrameLimiter`.
 constexpr uintptr_t kFrameLimiterPreference = 0x00BA6794;

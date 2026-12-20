@@ -1,6 +1,7 @@
 # Contract for non-interactive scenarios. Require every metric even when
 # the same measurement disappears from both frame rates.
 $requiredMetrics = @{
+    menu = 'frontend_off frontend_on pause_off pause_on'
     timer = 'game_ms_per_second'
     countdown = 'game_ms_per_second'
     burning = 'seconds_to_catch_fire health_lost_per_second'

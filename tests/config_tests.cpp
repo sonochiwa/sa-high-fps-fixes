@@ -226,9 +226,12 @@ int main(int argc, char** argv) {
     using namespace hff::framerate;
     static_assert(LowerActiveLimit(30, 60) == 30 && LowerActiveLimit(60, 30) == 30);
     static_assert(LowerActiveLimit(0, 60) == 60 && LowerActiveLimit(60, 0) == 60);
-    static_assert(MenuFrameLimit(60, 45, true) == 45);
-    static_assert(MenuFrameLimit(60, 90, true) == 60);
-    static_assert(MenuFrameLimit(60, 30, false) == 60);
+    static_assert(MenuFrameLimit(60, 45, true, false) == 45);
+    static_assert(MenuFrameLimit(60, 90, true, false) == 60);
+    static_assert(MenuFrameLimit(60, 30, false, false) == 60);
+    static_assert(MenuFrameLimit(144, 30, true, true) == 144);
+    static_assert(MenuFrameLimit(60, 25, true, true) == 60);
+    static_assert(MenuFrameLimit(60, -1, true, false) == 60);
     assert(argc == 4);
     const std::string path = "profile-" + std::to_string(GetCurrentProcessId()) + ".ini";
     const auto defaults = Read(argv[1]);

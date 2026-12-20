@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.1
+
+- Fixed the main menu getting stuck at 30 FPS when the in-game frame
+  limiter was enabled. The main menu now follows `[framerate] pauseMenu`.
+  In the pause menu, a lower gameplay limit still applies.
+
+**Updating from 2.0.0?** Replace only `HighFpsFixes.asi`. Keep your current INI.
+
+**Updating from 1.x?** Back up your settings, replace both the ASI and INI,
+and reapply custom settings manually. Russian and Brazilian Portuguese
+INIs are in `locales/ru` and `locales/pt-BR`.
+
 ## 2.0.0
 
 **Upgrading from 1.x or a preview?** Back up your settings and replace both

@@ -30,6 +30,7 @@ void CountDisabled(size_t fixes, const char* message);
 enum class Outcome { installed, failed, delegated, partial };
 void CountPending();
 void CompletePending(Outcome outcome);
+void CountDelegated();
 void CountPartial();
 void LogInstallSummary();
 // Publish the callback table only after installation completes.

@@ -1,6 +1,8 @@
 #include "vehicles/roof_rocking.h"
 
+#include "core/conflicts.h"
 #include "core/log.h"
+#include "core/memory.h"
 #include "core/timestep.h"
 #include "game/addresses.h"
 #include "game/physical_step.h"
@@ -14,7 +16,7 @@
 namespace hff::vehicles {
 namespace {
 
-DetourPatch g_control{};
+SitePatch g_controlBody{};
 SitePatch g_sideRecovery{};
 void* g_car{};
 uint32_t g_frame{};
@@ -154,12 +156,25 @@ void LimitRollFriction(uint8_t* car) {
     }
 }
 
+// Called as the native thiscall. Rebuild the local frame and replay the
+// saved registers without re-entering either of the client callbacks.
+__declspec(naked) void NativeControl() {
+    __asm {
+        sub esp, 0D8h
+        push ebx
+        push ebp
+        push esi
+        mov esi, ecx
+        jmp kControlBodyReturn
+    }
+}
+
 void __fastcall Control(uint8_t* car, void*) {
     if (g_parkedEnabled && IsParked(car) && Settling(car)) {
         if (auto* step = GetParkedStep(car)) {
             step->frame = *reinterpret_cast<const uint32_t*>(kFrameCounter);
             step->tick = FrameTick(kFrameTickParkedCar) != 0;
-            RunPhysicalStep(g_control, car, step->tick);
+            RunPhysicalStep(reinterpret_cast<void*>(&NativeControl), car, step->tick);
             return;
         }
     }
@@ -168,20 +183,40 @@ void __fastcall Control(uint8_t* car, void*) {
         if (g_car == car) {
             g_car = nullptr;
         }
-        reinterpret_cast<void(__thiscall*)(void*)>(g_control.gateway)(car);
+        reinterpret_cast<void(__thiscall*)(void*)>(&NativeControl)(car);
         return;
     }
     g_car = car;
     g_frame = *reinterpret_cast<const uint32_t*>(kFrameCounter);
     g_tick = FrameTick(kFrameTickRoof) != 0;
-    RunPhysicalStep(g_control, car, g_tick);
+    RunPhysicalStep(reinterpret_cast<void*>(&NativeControl), car, g_tick);
+}
+
+// Undo only the initial stack allocation. Control can now return directly
+// to the caller on skipped ticks or call NativeControl for a complete step.
+__declspec(naked) void ControlBodyThunk() {
+    __asm {
+        add esp, 0D8h
+        jmp Control
+    }
 }
 
 bool EnsureCarSteps(PatchSet& patches) {
-    return g_control.installed || (EnsurePhysicalStepHooks(patches)
-        && patches.Track(InstallDetour(g_control, kAutomobileControl, &Control,
-                                       kExpectedAutomobileControl.data(),
-                                       kExpectedAutomobileControl.size()), g_control));
+    if (g_controlBody.installed) { return true; }
+    const bool native = MemoryMatches(kAutomobileControl, kExpectedControlFrame);
+    if (!native && !ExternalBranchTarget(kAutomobileControl, 0xE9, L"ExsellentClient.asi")) {
+        Log("Automobile control unavailable: unrecognized stack setup.");
+        return false;
+    }
+    if (!EnsurePhysicalStepHooks(patches)) { return false; }
+    // Never override a different mod inside the body, even with priority on.
+    ExemptFromConflictGuard(kControlBody);
+    if (!patches.Track(InstallJump(g_controlBody, kControlBody, &ControlBodyThunk,
+                                   kExpectedControlBody), g_controlBody)) {
+        return false;
+    }
+    if (!native) { Log("Automobile physics installed after the Exsellent control callback."); }
+    return true;
 }
 
 } // namespace

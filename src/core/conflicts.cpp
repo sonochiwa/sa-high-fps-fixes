@@ -274,6 +274,26 @@ ForeignBranch AnalyzeForeignBranch(uintptr_t address, const uint8_t* reference,
     return result;
 }
 
+uintptr_t ExternalBranchTarget(uintptr_t address, uint8_t opcode, const wchar_t* owner) {
+    uint8_t bytes[5]{};
+    if (!CopyMemoryForDiagnostics(address, bytes, sizeof(bytes)) || bytes[0] != opcode) {
+        return 0;
+    }
+    uint32_t displacement{};
+    std::memcpy(&displacement, bytes + 1, sizeof(displacement));
+    const auto target = address + sizeof(bytes) + displacement;
+    MEMORY_BASIC_INFORMATION info{};
+    if (AddressInRange(target, g_gameImage) || AddressInRange(target, g_pluginImage)
+        || !VirtualQuery(reinterpret_cast<const void*>(target), &info, sizeof(info))
+        || info.State != MEM_COMMIT || info.Type != MEM_IMAGE || (info.Protect & PAGE_GUARD)
+        || !(info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE
+                             | PAGE_EXECUTE_WRITECOPY))
+        || (owner && info.AllocationBase != GetModuleHandleW(owner))) {
+        return 0;
+    }
+    return target;
+}
+
 void LogSiteTakeover(uintptr_t address, uintptr_t target, const char* how) {
     std::string message("Conflicting hook: 0x");
     char number[24];

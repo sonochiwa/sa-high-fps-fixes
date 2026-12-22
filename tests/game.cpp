@@ -225,9 +225,10 @@ uint8_t* ActiveCam() {
     return reinterpret_cast<uint8_t*>(kTheCamera + kCameraCams + index * kCamSize);
 }
 
-void SleepAllScripts() {
+void SleepAllScripts(uint8_t* except) {
     for (auto* script = At<uint8_t*>(kActiveScripts); script;
          script = Field<uint8_t*>(script, kScriptNext)) {
+        if (script == except) { continue; }
         Field<int32_t>(script, kScriptWakeTime) = INT32_MAX;
     }
 }

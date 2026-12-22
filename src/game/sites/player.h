@@ -166,6 +166,9 @@ constexpr std::array<uint8_t, 6> kExpectedPickUpAlign{
 // entirely above a few hundred FPS. The threshold is evaluated in original
 // timestep units and only the stored impulse is scaled back to this frame.
 constexpr uintptr_t kBuoyancyThreshold = 0x006C27A2;
+// FramerateVigilante hooks either the timestep multiply or the cutoff.
+constexpr uintptr_t kBuoyancyStepMultiply = kBuoyancyThreshold + 12;
+constexpr uintptr_t kBuoyancyCutoffMultiply = kBuoyancyThreshold + 32;
 constexpr uintptr_t kBuoyancyThresholdReturn = 0x006C27C8;
 constexpr uintptr_t kBuoyancyClampedStore = 0x006C27EC;
 // The impulse, its store, the mass times move speed product and the compare

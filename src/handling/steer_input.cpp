@@ -5,6 +5,9 @@
 #include "core/patch.h"
 #include "core/timestep.h"
 #include "game/addresses.h"
+#include "game/frame_hook.h"
+#include "game/scripts.h"
+#include "game/vehicles.h"
 #include "game/sites/handling.h"
 
 #include <array>
@@ -42,16 +45,38 @@ float __cdecl GetBikeSteerInputGain() {
     return SteerInputGain(ReadGameFloat(kBikeSteerInputConstant, 0.2f), Mechanic::bikeSteering);
 }
 
-float __cdecl GetPlaneSteerInputGain() {
+// UpdatePads maps held keys as pedestrian movement while controls are
+// locked. DESERT5 unlocks the player later in that same frame, before
+// ProcessControlInputs. Ignore that one stale stick sample on the local
+// plane only. Leave the pad, scripts and subsequent flight inputs intact.
+bool g_schoolLocked{};
+uint32_t g_lockedFrame{};
+
+bool ControlsLocked() {
+    return *reinterpret_cast<const uint16_t*>(kPads + kPadDisablePlayerControls) != 0;
+}
+
+void SampleSchoolLock() {
+    g_schoolLocked = ControlsLocked() && FindRunningScript("DESERT5");
+    if (g_schoolLocked) {
+        g_lockedFrame = *reinterpret_cast<const uint32_t*>(kFrameCounter);
+    }
+}
+
+float __cdecl GetPlaneSteerInputGain(uintptr_t plane) {
+    if (g_schoolLocked && g_lockedFrame == *reinterpret_cast<const uint32_t*>(kFrameCounter)
+        && !ControlsLocked() && IsDrivenByLocalPlayer(plane)) {
+        return 0.0f;
+    }
     return SteerInputGain(ReadGameFloat(kPlaneSteerInputConstant, 0.2f), Mechanic::planeSteering);
 }
 
 // Native rudder branches have already multiplied by the timestep before
 // entering the shared constant multiply. Normalize that existing factor
 // before applying the same exponential response as the other surfaces.
-float __cdecl GetPlaneRudderSteerInputGain() {
+float __cdecl GetPlaneRudderSteerInputGain(uintptr_t plane) {
     const float timeStep = ReadGameFloat(kTimerTimeStep, kOriginalTimeStep);
-    return timeStep > 0.0f ? GetPlaneSteerInputGain() / timeStep : 0.0f;
+    return timeStep > 0.0f ? GetPlaneSteerInputGain(plane) / timeStep : 0.0f;
 }
 
 // Each replaces the `fmul [esp+..] / fmul [0.2]` pair with `(target - raw)`
@@ -127,7 +152,9 @@ __declspec(naked) void PlaneSteerInput0Thunk() {
         push eax
         push ecx
         push edx
+        push esi
         call GetPlaneSteerInputGain
+        add esp, 4
         pop edx
         pop ecx
         pop eax
@@ -142,7 +169,9 @@ __declspec(naked) void PlaneSteerInput1Thunk() {
         push eax
         push ecx
         push edx
+        push esi
         call GetPlaneSteerInputGain
+        add esp, 4
         pop edx
         pop ecx
         pop eax
@@ -157,7 +186,9 @@ __declspec(naked) void PlaneSteerInput2Thunk() {
         push eax
         push ecx
         push edx
+        push esi
         call GetPlaneSteerInputGain
+        add esp, 4
         pop edx
         pop ecx
         pop eax
@@ -172,7 +203,9 @@ __declspec(naked) void PlaneSteerInput3Thunk() {
         push eax
         push ecx
         push edx
+        push esi
         call GetPlaneRudderSteerInputGain
+        add esp, 4
         pop edx
         pop ecx
         pop eax
@@ -201,6 +234,9 @@ bool InstallPlaneSteeringFix() {
         return false;
     }
     patches.Commit();
+    if (!InstallFrameHook("Flight school controls") || !AddFrameCallback(&SampleSchoolLock)) {
+        Log("Flight school input guard unavailable. Plane steering rate remains active.");
+    }
     return true;
 }
 

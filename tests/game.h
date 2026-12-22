@@ -274,7 +274,7 @@ void GiveWeapon(int32_t weapon, int32_t model, uint32_t ammo);
 void StartFire(const Vector& position, float size);
 void ExtinguishFiresAround(const Vector& position, float radius);
 uint8_t* ActiveCam();
-void SleepAllScripts();
+void SleepAllScripts(uint8_t* except = nullptr);
 // An explosion of `type`, with no victim or creator, silent and visible.
 void AddExplosion(int32_t type, const Vector& position);
 // A projectile of `weapon`, whose model is `model`, dropped at `position` by

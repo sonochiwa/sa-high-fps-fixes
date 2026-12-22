@@ -34,6 +34,7 @@
 #include "game/frame_hook.h"
 #include "game/profile.h"
 #include "handling/gearbox.h"
+#include "handling/plane_aerodynamics.h"
 #include "handling/steer_input.h"
 #include "handling/suspension.h"
 #include "handling/turn_air_resistance.h"
@@ -89,6 +90,7 @@
 #include "world/samp_objects.h"
 
 #include <windows.h>
+#include <cwchar>
 
 #include <string>
 
@@ -165,6 +167,7 @@ constexpr FixSpec kHandlingFixes[] = {
     {"physics", "carSteering", "Steer input rate fix",
      handling::InstallCarSteeringFix},
     {"physics", "bikeSteering", "Bike steering fix", handling::InstallBikeSteeringFix},
+    {"physics", "planeAerodynamics", "Plane aerodynamics fix", handling::InstallPlaneAerodynamicsFix},
     {"physics", "planeSteering", "Plane steering fix", handling::InstallPlaneSteeringFix},
     {"physics", "gearShiftInertia", "Gear change inertia fix",
      handling::InstallGearChangeInertiaFix},
@@ -339,15 +342,36 @@ void InstallOnGameThread() {
     MarkFixesInstalled();
 }
 
+// Some SA-MP launchers install heap hooks while loading the client. Keep
+// config allocations and MinHook out of that window, even when samp.dll
+// loads after the ASI. Single-player needs its limiter in the main menu.
+bool WaitForSampStartup() {
+    const wchar_t* args = GetCommandLineW();
+    if (!GetModuleHandleW(L"samp.dll")
+        && !(std::wcsstr(args, L" -c ") && std::wcsstr(args, L" -h "))) {
+        return false;
+    }
+
+    const auto* state = reinterpret_cast<const volatile int32_t*>(kGameState);
+    while (*state != kStatePlaying) {
+        Sleep(100);
+    }
+    return true;
+}
+
 DWORD WINAPI Initialize(void*) {
+    const GameProfile* profile = DetectGameProfile();
+    const bool deferred = profile && WaitForSampStartup();
     PrepareConfig(ModulePathWithExtension(L".ini"), ModulePathWithExtension(L".log"));
+    if (deferred) {
+        Log("Initialization deferred for SA-MP startup.");
+    }
     if (!ReadSetting("general", "enabled", true)) {
         Log("All patches disabled by general.enabled.");
         ReportConfigWarnings();
         return 0;
     }
 
-    const GameProfile* profile = DetectGameProfile();
     if (!profile) {
         Log("Initialization skipped: this is not a GTA SA 1.0 US executable.");
         return 0;

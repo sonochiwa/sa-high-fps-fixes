@@ -208,6 +208,9 @@
     <ClCompile Include="handling\gearbox.cpp">
       <Filter>handling</Filter>
     </ClCompile>
+    <ClCompile Include="handling\plane_aerodynamics.cpp">
+      <Filter>handling</Filter>
+    </ClCompile>
     <ClCompile Include="handling\steer_input.cpp">
       <Filter>handling</Filter>
     </ClCompile>
@@ -528,6 +531,9 @@
       <Filter>vehicles</Filter>
     </ClInclude>
     <ClInclude Include="handling\gearbox.h">
+      <Filter>handling</Filter>
+    </ClInclude>
+    <ClInclude Include="handling\plane_aerodynamics.h">
       <Filter>handling</Filter>
     </ClInclude>
     <ClInclude Include="handling\steer_input.h">

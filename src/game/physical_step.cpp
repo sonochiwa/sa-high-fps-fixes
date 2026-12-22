@@ -33,14 +33,14 @@ void __fastcall Shift(void* entity, void*) {
 
 } // namespace
 
-void RunPhysicalStep(const DetourPatch& patch, void* physical, bool tick) {
+void RunPhysicalStep(void* process, void* physical, bool tick) {
     if (!tick) {
         // Mark the current position safe so CWorld does not retry the step.
         static_cast<uint8_t*>(physical)[kEntityFlags] |= 0x20;
         return;
     }
     const ScopedOriginalTimeStep timeStep;
-    reinterpret_cast<ProcessFn>(patch.gateway)(physical);
+    reinterpret_cast<ProcessFn>(process)(physical);
 }
 
 bool EnsurePhysicalStepHooks(PatchSet& patches) {

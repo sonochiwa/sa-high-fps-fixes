@@ -12,19 +12,43 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace hff::vehicles {
 
 namespace {
 
 std::array<SitePatch, 5> g_wheelFrictionPatches{};
+uintptr_t g_wheelFrictionAddress = kWheelFriction;
 std::array<SitePatch, 4> g_railWheelSpinPatches{};
 SitePatch g_burnoutPatch{};
 std::array<SitePatch, 6> g_wheelSpinPatches{};
 std::array<SitePatch, 6> g_wheelSettlePatches{};
 
+// Limit adjusters can relocate the float. Accept a new operand only when
+// all five paths still load the same plausible value via FLD [addr32].
+uintptr_t ResolveWheelFriction(std::array<uint8_t, 6>& expected) {
+    if (!CopyMemoryForDiagnostics(kWheelFrictionSites.front(), expected.data(), expected.size())
+        || expected[0] != kExpectedWheelFriction[0] || expected[1] != kExpectedWheelFriction[1]) {
+        expected = kExpectedWheelFriction;
+        return kWheelFriction; // Keep normal conflict handling for existing hooks.
+    }
+    uintptr_t address{};
+    std::memcpy(&address, expected.data() + 2, sizeof(address));
+    if (address == kWheelFriction) {
+        return address;
+    }
+    for (const auto site : kWheelFrictionSites) {
+        if (!MemoryMatches(site, expected)) {
+            return 0;
+        }
+    }
+    const float value = ReadGameFloat(address, 0.0f);
+    return value > 0.0f && value <= 2.0f ? address : 0;
+}
+
 float __cdecl GetFrameIndependentWheelFriction() {
-    return ReadGameFloat(kWheelFriction, 0.9f) * ReferenceRatio(Mechanic::wheelFriction);
+    return ReadGameFloat(g_wheelFrictionAddress, 0.9f) * ReferenceRatio(Mechanic::wheelFriction);
 }
 
 float __cdecl GetBurnoutSteerConstant() {
@@ -252,6 +276,12 @@ __declspec(naked) void WheelSettleThunk() {
 } // namespace
 
 bool InstallWheelFrictionFix() {
+    auto expected = kExpectedWheelFriction;
+    const uintptr_t address = ResolveWheelFriction(expected);
+    if (!address) {
+        Log("Wheel friction fix skipped: inconsistent or invalid relocated constant.");
+        return false;
+    }
     PatchSet patches("Wheel friction fix");
     const std::array<const void*, 5> thunks{
         &WheelFrictionCarDriveThunk,
@@ -262,11 +292,15 @@ bool InstallWheelFrictionFix() {
     };
 
     if (!InstallJumpTable(patches, g_wheelFrictionPatches, kWheelFrictionSites,
-                          thunks, kExpectedWheelFriction)) {
+                          thunks, expected)) {
         Log("Wheel friction fix skipped: executable bytes do not match the active game profile.");
         return false;
     }
+    g_wheelFrictionAddress = address;
     patches.Commit();
+    if (address != kWheelFriction) {
+        Log("Detected relocated wheel friction constant.");
+    }
     Log("Installed timestep-scaled car and bike wheel friction.");
     return true;
 }

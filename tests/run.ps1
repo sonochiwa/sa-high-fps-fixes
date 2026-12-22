@@ -5,8 +5,13 @@
 #       [-Fps 30,300] [-Modes stock,fixed] [-Settings physics.carSteering=60,physics.burnout=off]
 #       [-TimeoutSeconds 240]
 #
+# Optional DESERT5 diagnostics with default bindings:
+#   -Scenarios school_gas,school_w,school_roll_w,school_mouse,school_mouse_pull
+# The W tests include the transition from locked controls to flight.
 # Run -Scenarios menu separately. It measures real time, using -Fps as
 # pauseMenu caps, and checks both positions of the in-game limiter.
+# -MenuGameLimit declares an independently configured engine cap for the
+# limiter-on case (e.g. 60 with FramerateVigilante ForPauseMenu enabled).
 #
 # Two test copies of the game, side by side in the folder given by -Copies or
 # HFF_TEST_COPIES, hold an ASI loader, SilentPatch and Borderless Mode:
@@ -23,7 +28,8 @@ param(
         'rate_sites', 'wheel_landing', 'skimmer_water', 'barrel_roll', 'passive_roll', 'roof_roll', 'roof_profile', 'roof_rocking', 'nrg', 'bmx', 'quad', 'monster',
         'nrg_slide', 'nrg_coast', 'pcj_slide',
         'world_timers', 'world_checks', 'police',
-        'hydraulics', 'engine_revs', 'siren', 'plane', 'plane_gentle', 'plane_damaged', 'plane_rudder',
+        'hydraulics', 'engine_revs', 'siren', 'flight_loop', 'flight_roll', 'flight_pull',
+        'rustler', 'shamal', 'plane', 'plane_gentle', 'plane_damaged', 'plane_rudder',
         'airstrip_light', 'heli', 'ai_heli_follow', 'sniper', 'swim', 'swim_speed', 'push', 'gun_flash',
         'parachute', 'catalyst', 'interdiction'),
     [string[]]$Fps = @('30', '300'),
@@ -33,6 +39,7 @@ param(
     [string[]]$Settings = @(),
     [int]$TimeoutSeconds = 240,
     [ValidateRange(0,1)][double]$Tolerance = 0.1,
+    [ValidateRange(1,1000)][int]$MenuGameLimit = 30,
     [switch]$CompareStock30
 )
 $ErrorActionPreference = 'Stop'
@@ -249,7 +256,7 @@ try {
             foreach ($rate in $Fps) {
                 $value = $table[$key]["fixed $rate"]
                 if ($menuTest) {
-                    $reference = if ($key -eq 'menu pause_on') { [Math]::Min(30, [int]$rate) } else { [int]$rate }
+                    $reference = if ($key -eq 'menu pause_on') { [Math]::Min($MenuGameLimit, [int]$rate) } else { [int]$rate }
                 }
                 if ($null -eq $value -or $null -eq $reference) { $verdict = 'missing'; break }
                 if (!(Test-Measurement $key $reference $value $Tolerance)) { $verdict = 'DIFFERS'; break }

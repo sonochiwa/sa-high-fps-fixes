@@ -46,6 +46,7 @@ GameFn g_gameProcess = nullptr;
 GameFn g_timerUpdate = nullptr;
 std::vector<const Scenario*> g_scenarios;
 size_t g_current = 0;
+uint8_t* g_mission{};
 int g_fps = 30;
 bool g_interactive = false;
 bool g_stockPreview = false;
@@ -147,7 +148,7 @@ void Advance() {
     if (g_interactive && g_phase == Phase::kRun) {
         return;
     }
-    game::SleepAllScripts();
+    game::SleepAllScripts(g_mission);
     switch (g_phase) {
     case Phase::kBoot: {
         char line[64];
@@ -191,6 +192,7 @@ void Advance() {
             done = true;
         }
         if (done) {
+            g_mission = nullptr;
             ++g_current;
             if (g_current >= g_scenarios.size()) {
                 Finish();
@@ -271,8 +273,10 @@ void __cdecl UpdatePadsHook() {
         return;
     }
     auto* pad = reinterpret_cast<uint8_t*>(game::kPad);
-    game::Field<uint16_t>(pad, game::kPadDisablePlayerControls) = 0;
-    std::memset(pad + game::kPadDisableFlags, 0, game::kPadDisableFlagCount);
+    if (!g_mission) {
+        game::Field<uint16_t>(pad, game::kPadDisablePlayerControls) = 0;
+        std::memset(pad + game::kPadDisableFlags, 0, game::kPadDisableFlagCount);
+    }
     const Scenario* scenario = g_scenarios[g_current];
     if (scenario->input) {
         scenario->input(CurrentFrame(), pad);
@@ -351,6 +355,11 @@ void Note(const char* text) {
         std::fprintf(g_results, "# %s\n", text);
         std::fflush(g_results);
     }
+}
+
+void RunMission(uint8_t* script) {
+    g_mission = script;
+    game::Field<int32_t>(script, game::kScriptWakeTime) = 0;
 }
 
 bool Install() {

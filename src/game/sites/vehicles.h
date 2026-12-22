@@ -6,11 +6,17 @@
 
 namespace hff {
 
-// CAutomobile::ProcessControl starts with sub esp, 0xD8.
+// CAutomobile::ProcessControl. SA-MP owns the virtual method and
+// Exsellent can redirect the first instruction (sub esp, 0xD8). Both
+// enter the native body with ECX = car and the local frame allocated.
 constexpr uintptr_t kAutomobileControl = 0x006B1880;
-constexpr std::array<uint8_t, 6> kExpectedAutomobileControl{
+constexpr std::array<uint8_t, 6> kExpectedControlFrame{
     0x81, 0xEC, 0xD8, 0x00, 0x00, 0x00
 };
+constexpr uintptr_t kControlBody = kAutomobileControl + kExpectedControlFrame.size();
+constexpr uintptr_t kControlBodyReturn = 0x006B188B;
+// push ebx / push ebp / push esi / mov esi, ecx
+constexpr std::array<uint8_t, 5> kExpectedControlBody{0x53, 0x55, 0x56, 0x8B, 0xF1};
 
 // CAutomobile::ProcessSuspension helps slow cars back onto their wheels
 // when only one side touches and the body is steeply banked. It reads
@@ -211,6 +217,10 @@ constexpr std::array<uint8_t, 47> kExpectedAttachedSpeedClamp{
 // under-damped.
 constexpr uintptr_t kAiAircraftSteerRate = 0x004235D2;
 constexpr uintptr_t kAiAircraftSteerRateReturn = 0x004235F3;
+
+// CPlane::ProcessFlyingCarStuff, conventional wing flight (model 3).
+constexpr uintptr_t kPlaneFlightCall = 0x006CC47B;
+constexpr uintptr_t kFlyingControl = 0x006D85F0;
 
 // ProcessControlInputs replaces the throttle from the pad each frame.
 // ProcessFlyingCarStuff offsets the fresh value by the engine sputter.

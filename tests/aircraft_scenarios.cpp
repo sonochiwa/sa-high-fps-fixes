@@ -144,7 +144,220 @@ bool Step(const Frame& frame) {
     }
     return false;
 }
+
 }  // namespace plane
+
+// Replay the stock DESERT5 commands in the sleeping mission, including
+// the actual in-car checkpoint test. Compare throttle-only runs with
+// stock 30 FPS. A separate pull-up must actually register the checkpoint.
+namespace school {
+struct Lesson {
+    const char* name;
+    uint32_t create, heading, freeze, release, speed, checkpoint;
+};
+constexpr Lesson kLoop{"flight_loop", 15365, 15382, 15453, 15632, 15639, 15823};
+constexpr Lesson kRoll{"flight_roll", 17043, 17060, 17131, 17310, 17317, 17501};
+constexpr size_t kConditionResult = 0xC5;
+const Lesson* g_lesson{};
+uint8_t* g_script{};
+uint8_t* g_vehicle{};
+bool g_hit{};
+
+bool Start(const Lesson& lesson) {
+    if (!game::LoadSleepingMission("DESERT5", 0x1F1E8C, 0x1F963D)) {
+        return false;
+    }
+    g_script = game::FindScript("DESERT5");
+    if (!g_script) { return false; }
+    g_lesson = &lesson;
+    g_hit = false;
+    auto* locals = reinterpret_cast<float*>(game::kMissionLocals);
+    locals[53] = -383.79f;
+    locals[112] = 177.28f;
+    locals[113] = 2502.31f;
+    locals[114] = 80.0f;
+    locals[129] = 15.0f;
+    // Request the Stuntplane and load the requested models.
+    for (auto off : {1023u, 1032u, lesson.create, lesson.heading, lesson.freeze}) {
+        game::ExecuteScriptCommand(g_script, off);
+    }
+    const auto pool = game::At<uintptr_t>(hff::kVehiclePool);
+    const auto index = game::At<uint32_t>(game::kMissionLocals + 35 * 4) >> 8;
+    if (!pool || index >= game::At<uint32_t>(pool + hff::kPoolCapacity)) { return false; }
+    g_vehicle = game::At<uint8_t*>(pool) + index * hff::kVehiclePoolElementSize;
+    return true;
+}
+
+bool Loop() { return Start(kLoop); }
+bool Roll() { return Start(kRoll); }
+constexpr Lesson kPullUp{"flight_pull", kLoop.create, kLoop.heading, kLoop.freeze,
+                         kLoop.release, kLoop.speed, kLoop.checkpoint};
+bool PullUp() { return Start(kPullUp); }
+
+void Input(const Frame& frame, uint8_t* pad) {
+    Press(pad, game::kPadButtonCross);
+    if (g_lesson == &kPullUp && Elapsed(frame) > 2.0f && Elapsed(frame) <= 2.2f) {
+        Field<int16_t>(pad, game::kPadLeftStickY) = 8;
+    }
+}
+
+bool Step(const Frame& frame) {
+    if (At(frame, 0.5f)) {
+        game::ExecuteScriptCommand(g_script, 24978); // Put CJ in the plane.
+        game::ExecuteScriptCommand(g_script, 25041); // Desert weather.
+    }
+    if (At(frame, 1.0f)) {
+        game::ExecuteScriptCommand(g_script, g_lesson->release);
+        game::ExecuteScriptCommand(g_script, g_lesson->speed);
+        Record(g_lesson->name, "launch_kmh", Speed(g_vehicle) * 180.0f);
+    }
+    const auto pos = game::Position(g_vehicle);
+    if (At(frame, 8.0f)) {
+        Record(g_lesson->name, "mid_height_m", pos.z);
+        const auto f = game::MatrixRow(g_vehicle, game::kMatrixForward);
+        Record(g_lesson->name, "mid_pitch_deg", std::asin(f.z) * 57.29578f);
+    }
+    if (pos.x > 160.0f && !g_hit) {
+        game::ExecuteScriptCommand(g_script, g_lesson->checkpoint);
+        g_hit = g_script[kConditionResult] != 0;
+    }
+    if (pos.x < 177.28f) { return false; }
+    Record(g_lesson->name, "hit", g_hit);
+    Record(g_lesson->name, "height_m", pos.z);
+    Record(g_lesson->name, "speed_kmh", Speed(g_vehicle) * 180.0f);
+    Record(g_lesson->name, "seconds", Elapsed(frame) - 1.0f);
+    return true;
+}
+}  // namespace school
+
+// Optional full DESERT5 runs. Compare mapped W during the fade with pure
+// throttle. Use the default driving bindings in the test copy.
+namespace live_school {
+constexpr uintptr_t kTempKeyW = 0xB72CB0 + (12 + 'W') * sizeof(int16_t);
+constexpr uintptr_t kMouseX = 0xB73424;
+constexpr uintptr_t kMouseY = 0xB73428;
+constexpr uintptr_t kMouseFlying = 0xC1CC03;
+constexpr uintptr_t kMouseCamera = 0xB6EC2E;
+constexpr size_t kPitchInput = 0x98C;
+constexpr size_t kThrottle = 0x994;
+
+enum class InputMode { Gas, Keyboard, Mouse, MousePull };
+InputMode g_mode{};
+const char* g_name{};
+int g_lesson{};
+uint32_t g_launchFrame{};
+bool g_crossed{};
+bool g_launched{};
+
+int Local(int index) { return game::At<int>(game::kMissionLocals + index * 4); }
+float Coord(int index) { return game::At<float>(game::kMissionLocals + index * 4); }
+
+bool Start(const char* name, int lesson, InputMode mode) {
+    if (!game::LoadSleepingMission("DESERT5", 0x1F1E8C, 0x1F963D)) { return false; }
+    auto* script = game::FindScript("DESERT5");
+    if (!script) { return false; }
+    g_name = name;
+    g_lesson = lesson;
+    g_mode = mode;
+    game::At<bool>(kMouseCamera) = true;
+    game::At<bool>(kMouseFlying) = mode == InputMode::Mouse || mode == InputMode::MousePull;
+    g_crossed = g_launched = false;
+    // Unlock the lessons, select one and skip the introductory call.
+    game::At<int>(game::kScriptSpace + 1952 * 4) = 12;
+    game::At<int>(game::kScriptSpace + 1953 * 4) = lesson;
+    game::At<int>(game::kScriptSpace + 1954 * 4) = 1;
+    harness::RunMission(script);
+    return true;
+}
+
+bool Gas() { return Start("school_gas", 10, InputMode::Gas); }
+bool Loop() { return Start("school_w", 10, InputMode::Keyboard); }
+bool Roll() { return Start("school_roll_w", 11, InputMode::Keyboard); }
+bool Mouse() { return Start("school_mouse", 10, InputMode::Mouse); }
+bool MousePull() { return Start("school_mouse_pull", 10, InputMode::MousePull); }
+
+void Input(const Frame& frame, uint8_t* pad) {
+    // Isolate the flight from desktop motion. A single deliberate mouse
+    // movement a second after launch verifies that pitch is still active.
+    const bool pull = g_mode == InputMode::MousePull && g_launched
+        && frame.index - g_launchFrame == static_cast<uint32_t>(frame.fps);
+    game::At<float>(kMouseX) = 0.0f;
+    game::At<float>(kMouseY) = pull ? 4.0f : 0.0f;
+    if (Local(231) != 5 || g_mode == InputMode::Gas) {
+        Press(pad, game::kPadButtonCross); // Confirm menu selection or apply throttle.
+    } else {
+        game::At<int16_t>(kTempKeyW) = 255; // Read by the next UpdatePads.
+    }
+}
+
+bool Step(const Frame& frame) {
+    if (Local(231) != 5 || Local(34) != g_lesson || !Local(233)) { return false; }
+    const auto pool = game::At<uintptr_t>(hff::kVehiclePool);
+    const auto index = static_cast<uint32_t>(Local(35)) >> 8;
+    if (!pool || index >= game::At<uint32_t>(pool + hff::kPoolCapacity)) { return false; }
+    auto* plane = game::At<uint8_t*>(pool) + index * hff::kVehiclePoolElementSize;
+    if (!g_launched) {
+        g_launched = true;
+        g_launchFrame = frame.index;
+        Record(g_name, "pitch_stick", Field<float>(plane, kPitchInput));
+        Record(g_name, "throttle", Field<float>(plane, kThrottle));
+    }
+    const auto pos = game::Position(plane);
+    if (!g_crossed && pos.x >= Coord(112)) {
+        g_crossed = true;
+        Record(g_name, "height_m", pos.z);
+    }
+    // Give DESERT5 the entire checkpoint volume to detect the crossing.
+    if (!g_crossed || pos.x < Coord(112) + Coord(129)) { return false; }
+    Record(g_name, "hit", Local(173));
+    if (g_mode != InputMode::Gas) { game::At<int16_t>(kTempKeyW) = 0; }
+    return true;
+}
+}  // namespace live_school
+
+// A level launch outside school. Sample pitch as well as position so a
+// transient climb and descent cannot cancel at the last measurement.
+namespace cruise {
+uint8_t* g_plane{};
+const char* g_name{};
+Vector g_start{};
+
+bool Start(int32_t model, const char* name) {
+    g_plane = game::SpawnVehicle(model);
+    if (!g_plane) { return false; }
+    g_name = name;
+    game::PutPlayerIn(g_plane);
+    g_start = game::Position(g_plane);
+    g_start.z += 320.0f;
+    game::Teleport(g_plane, g_start);
+    Field<uint8_t>(g_plane, game::kVehicleEngineByte) |= game::kVehicleEngineOn;
+    auto f = game::MatrixRow(g_plane, game::kMatrixForward);
+    Field<Vector>(g_plane, game::kPhysicalMoveSpeed) = {f.x * 0.7f, f.y * 0.7f, 0};
+    return true;
+}
+
+bool Rustler() { return Start(476, "rustler"); }
+bool Shamal() { return Start(519, "shamal"); }
+
+void Input(const Frame& frame, uint8_t* pad) {
+    Press(pad, game::kPadButtonCross);
+    if (Elapsed(frame) > 2.0f && Elapsed(frame) <= 3.0f) {
+        Field<int16_t>(pad, game::kPadLeftStickY) = 20;
+    }
+}
+
+bool Step(const Frame& frame) {
+    if (At(frame, 2.0f)) {
+        Record(g_name, "level_dz", game::Position(g_plane).z - g_start.z);
+    }
+    if (!At(frame, 6.0f)) { return false; }
+    const auto f = game::MatrixRow(g_plane, game::kMatrixForward);
+    Record(g_name, "climb_dz", game::Position(g_plane).z - g_start.z);
+    Record(g_name, "pitch_deg", std::asin(f.z) * 57.29578f);
+    Record(g_name, "speed_kmh", Speed(g_plane) * 180.0f);
+    return true;
+}
+}  // namespace cruise
 
 // A stunt plane 300 m above the Los Santos runway, where the radar draws the
 // yellow approach light that runs down the runway in 100 unit steps: how many
@@ -331,6 +544,16 @@ bool Step(const Frame& frame) {
 }  // namespace ai_heli_follow
 
 const harness::Scenario kList[] = {
+    {"rustler", cruise::Rustler, cruise::Step, cruise::Input},
+    {"shamal", cruise::Shamal, cruise::Step, cruise::Input},
+    {"flight_loop", school::Loop, school::Step, school::Input},
+    {"flight_roll", school::Roll, school::Step, school::Input},
+    {"flight_pull", school::PullUp, school::Step, school::Input},
+    {"school_gas", live_school::Gas, live_school::Step, live_school::Input},
+    {"school_mouse_pull", live_school::MousePull, live_school::Step, live_school::Input},
+    {"school_mouse", live_school::Mouse, live_school::Step, live_school::Input},
+    {"school_w", live_school::Loop, live_school::Step, live_school::Input},
+    {"school_roll_w", live_school::Roll, live_school::Step, live_school::Input},
     {"plane", plane::Start, plane::Step, plane::Input},
     {"plane_gentle", plane::StartGentle, plane::Step, plane::Input},
     {"plane_damaged", plane::StartDamaged, plane::Step, plane::Input},

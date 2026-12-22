@@ -1,5 +1,7 @@
 #include "player/swimming.h"
 
+#include "core/conflicts.h"
+#include "core/fixes.h"
 #include "core/log.h"
 #include "core/memory.h"
 #include "core/patch.h"
@@ -150,6 +152,21 @@ __declspec(naked) void SwimResistanceThunk() {
 
 bool InstallSwimmingMovementFix() {
     if (!SwimmingMovementCodeIsUnmodified()) {
+        // Vigilante converts the same animation displacement inside the task.
+        // Its older releases leave the surface pull and four FX calls stock.
+        constexpr auto owner = L"FramerateVigilante.SA.asi";
+        if (ExternalBranchTarget(kSwimDiveScale, 0xE8, owner)
+            && ExternalBranchTarget(kSwimAscentBias, 0xE8, owner)
+            && ExternalBranchTarget(kSwimVectorTransform, 0xE8, owner)
+            && MemoryMatches(kSwimVectorSetup, kExpectedSwimVectorSetup)
+            && MemoryMatches(kSwimResistanceCall, kExpectedSwimResistanceCall)) {
+            Log("Swimming speed delegated to FramerateVigilante. Avoiding double scaling.");
+            CountDelegated();
+            if (MemoryMatches(kSwimSurfaceSpeedLimit, kExpectedSwimSurfaceSpeedLimit)) {
+                InstallSwimSurfaceAndSplashes();
+            }
+            return true;
+        }
         Log("Swimming movement fix skipped: another swimming FPS fix has "
             "modified CTaskSimpleSwim::ProcessSwimmingResistance.");
         return false;

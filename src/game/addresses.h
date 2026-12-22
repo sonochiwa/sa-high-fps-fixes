@@ -34,6 +34,7 @@ constexpr uintptr_t kTimerTimeInMillisecondsPauseMode = 0x00B7CB7C;
 constexpr uintptr_t kTimerCodePause = 0x00B7CB48;
 constexpr uintptr_t kTimerUserPause = 0x00B7CB49;
 constexpr uintptr_t kFrameCounter = 0x00B7CB4C;
+constexpr uintptr_t kGravityConstant = 0x00863984;
 constexpr float kOriginalTimeStep = 50.0f / 30.0f;
 
 // World, players and pads.
@@ -47,11 +48,13 @@ constexpr uintptr_t kGameCurrentArea = 0x00B72914;
 // WinMain draws the main menu outside the gameplay limiter loop.
 constexpr uintptr_t kGameState = 0x00C8D4C0;
 constexpr int32_t kStateFrontendIdle = 7;
+constexpr int32_t kStatePlaying = 9;
 constexpr uintptr_t kFrameLimit = 0x00C1704C;
 // `FrontEndMenuManager.m_bPrefsFrameLimiter`.
 constexpr uintptr_t kFrameLimiterPreference = 0x00BA6794;
 constexpr size_t kPlayerInfoSize = 0x190;
 constexpr size_t kPadSize = 0x134;
+constexpr size_t kPadDisablePlayerControls = 0x10E;
 
 // Scripts. The operand of `mov [CTheScripts::pActiveScripts],ebx` holds the
 // address of the list head.
@@ -75,6 +78,7 @@ constexpr size_t kPhysicalTurnSpeed = 0x50;
 constexpr size_t kPhysicalFrictionTurnSpeed = 0x68;
 constexpr size_t kPhysicalMass = 0x8C;
 constexpr size_t kPhysicalTurnMass = 0x90;
+constexpr size_t kPhysicalAirResistance = 0x98;
 constexpr size_t kPhysicalCentreOfMass = 0xA4;
 constexpr size_t kPhysicalFakePhysics = 0xB8;
 constexpr size_t kPhysicalCollisionCount = 0xB9;

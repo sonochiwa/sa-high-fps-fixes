@@ -1,5 +1,7 @@
 #include "player/buoyancy.h"
 
+#include "core/conflicts.h"
+#include "core/fixes.h"
 #include "core/log.h"
 #include "core/memory.h"
 #include "core/patch.h"
@@ -55,11 +57,25 @@ __declspec(naked) void BuoyancyClampedStoreThunk() {
 
 bool InstallWaterBuoyancyFix() {
     PatchSet patches("Water buoyancy fix");
-    if (!MemoryMatches(kBuoyancyThreshold, kExpectedBuoyancyThreshold)
-        || !MemoryMatches(kBuoyancyClampedStore,
-                          kExpectedBuoyancyClampedStore)) {
-        Log("Water buoyancy fix skipped: cBuoyancy bytes do not match GTA SA 1.0 US.");
+    if (!MemoryMatches(kBuoyancyClampedStore, kExpectedBuoyancyClampedStore)) {
+        Log("Water buoyancy skipped: unknown change to the clamped impulse.");
         return false;
+    }
+    if (!MemoryMatches(kBuoyancyThreshold, kExpectedBuoyancyThreshold)) {
+        const auto hook = AnalyzeForeignBranch(kBuoyancyThreshold, kExpectedBuoyancyThreshold.data(),
+                                               kExpectedBuoyancyThreshold.size());
+        constexpr auto owner = L"FramerateVigilante.SA.asi";
+        if (!hook.found || hook.mayOverrun || !hook.target
+            || (ExternalBranchTarget(kBuoyancyStepMultiply, 0xE8, owner) != hook.target
+                && ExternalBranchTarget(kBuoyancyCutoffMultiply, 0xE8, owner) != hook.target)) {
+            Log("Water buoyancy skipped: unknown change to the impulse calculation.");
+            return false;
+        }
+        if (!ConflictGuardEnabled()) {
+            Log("Water buoyancy delegated to FramerateVigilante by configuration.");
+            CountDelegated();
+            return true;
+        }
     }
     if (!patches.Track(InstallJump(g_buoyancyThresholdPatch,
                                    kBuoyancyThreshold,

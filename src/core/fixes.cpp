@@ -37,8 +37,10 @@ void InstallFix(const char* section, const char* key, const char* name,
     if (ReadSetting(section, key, defaultOn)) {
         const auto pending = g_installSummary.pending;
         const auto partial = g_installSummary.partial;
+        const auto delegated = g_installSummary.delegated;
         const bool ok = installer();
-        if (pending == g_installSummary.pending && partial == g_installSummary.partial) {
+        if (pending == g_installSummary.pending && partial == g_installSummary.partial
+            && delegated == g_installSummary.delegated) {
             CountInstall(ok);
         }
         return;
@@ -61,6 +63,7 @@ void CountDisabled(size_t fixes, const char* message) {
 }
 
 void CountPending() { ++g_installSummary.pending; }
+void CountDelegated() { ++g_installSummary.delegated; }
 void CountPartial() { ++g_installSummary.partial; }
 
 void CompletePending(Outcome outcome) {
@@ -68,7 +71,7 @@ void CompletePending(Outcome outcome) {
     switch (outcome) {
     case Outcome::installed: CountInstall(true); break;
     case Outcome::failed: CountInstall(false); break;
-    case Outcome::delegated: ++g_installSummary.delegated; break;
+    case Outcome::delegated: CountDelegated(); break;
     case Outcome::partial: CountPartial(); break;
     }
     if (FixesInstalled()) { LogInstallSummary(); }

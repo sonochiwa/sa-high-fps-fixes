@@ -44,6 +44,16 @@ $requiredMetrics = @{
     hydraulics = 'seconds_to_idle_stance'
     engine_revs = 'note_rise_per_second'
     siren = 'on_after_first_tap fast_siren_while_held on_after_hold on_after_second_tap'
+    rustler = 'level_dz climb_dz pitch_deg speed_kmh'
+    shamal = 'level_dz climb_dz pitch_deg speed_kmh'
+    school_gas = 'pitch_stick throttle height_m hit'
+    school_mouse_pull = 'pitch_stick throttle height_m hit'
+    school_mouse = 'pitch_stick throttle height_m hit'
+    school_w = 'pitch_stick throttle height_m hit'
+    school_roll_w = 'pitch_stick throttle height_m hit'
+    flight_loop = 'launch_kmh mid_height_m mid_pitch_deg hit height_m speed_kmh seconds'
+    flight_pull = 'launch_kmh mid_height_m mid_pitch_deg hit height_m speed_kmh seconds'
+    flight_roll = 'launch_kmh mid_height_m mid_pitch_deg hit height_m speed_kmh seconds'
     plane = 'roll_deg_during_input speed_kmh_at_2s roll_input_average roll_deg_after_release heading_change_deg'
     plane_gentle = 'roll_deg_during_input speed_kmh_at_2s roll_input_average roll_deg_after_release heading_change_deg'
     plane_damaged = 'roll_deg_during_input speed_kmh_at_2s roll_input_average roll_deg_after_release'
@@ -98,6 +108,17 @@ function Read-Measurements([string]$scenario, [string[]]$lines) {
 }
 
 function Test-Measurement([string]$key, [double]$reference, [double]$value, [double]$relative) {
+    if ($key -match '^school_\w+ pitch_stick$') { return [Math]::Abs($value) -lt 0.0001 }
+    if ($key -match '^school_\w+ throttle$') { return $value -eq 1 }
+    if ($key -in 'flight_pull hit', 'school_mouse_pull hit') { return $value -eq 1 }
+    # Stock 30 FPS misses with throttle alone in the unmodified test game.
+    # Require the same result and trajectory, plus a successful pull-up.
+    if ($key -match '^(flight_(loop|roll)|school_\w+) hit$') { return $value -eq $reference }
+    if ($key -match '^flight_\w+ launch_kmh$') { return [Math]::Abs($value - 60) -lt 0.01 }
+    if ($key -match '^(flight|school)_\w+ (mid_)?height_m$') { return [Math]::Abs($value - $reference) -le 1.0 }
+    if ($key -match '^flight_\w+ speed_kmh$') { return [Math]::Abs($value - $reference) -le 0.5 }
+    if ($key -match '^flight_\w+ mid_pitch_deg$') { return [Math]::Abs($value - $reference) -le 0.15 }
+    if ($key -match '^flight_\w+ seconds$') { return [Math]::Abs($value - $reference) -le 0.05 }
     if ($key -match ' (contact|camera_mode|gate_opcode|widescreen_loaded|on_after_\w+|fast_siren_while_held)$|^roof_(roll|profile) upright$|^(mission_limit|limiter) ') {
         return $reference -eq $value
     }

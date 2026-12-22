@@ -29,6 +29,9 @@ struct Scenario {
 void Record(const char* scenario, const char* metric, double value);
 void Note(const char* text);
 
+// Let this mission control the player lock and execute while other scripts sleep.
+void RunMission(uint8_t* script);
+
 bool Install();
 
 }  // namespace harness

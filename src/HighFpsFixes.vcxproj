@@ -139,6 +139,7 @@
     <ClCompile Include="vehicles\water_cannon.cpp" />
     <ClCompile Include="vehicles\wheels.cpp" />
     <ClCompile Include="handling\gearbox.cpp" />
+    <ClCompile Include="handling\plane_aerodynamics.cpp" />
     <ClCompile Include="handling\steer_input.cpp" />
     <ClCompile Include="handling\suspension.cpp" />
     <ClCompile Include="handling\turn_air_resistance.cpp" />
@@ -265,6 +266,7 @@
     <ClInclude Include="vehicles\water_cannon.h" />
     <ClInclude Include="vehicles\wheels.h" />
     <ClInclude Include="handling\gearbox.h" />
+    <ClInclude Include="handling\plane_aerodynamics.h" />
     <ClInclude Include="handling\steer_input.h" />
     <ClInclude Include="handling\suspension.h" />
     <ClInclude Include="handling\turn_air_resistance.h" />

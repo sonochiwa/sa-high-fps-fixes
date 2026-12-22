@@ -58,6 +58,16 @@ int main() {
     const auto foreign = reinterpret_cast<uintptr_t>(GetProcAddress(
         GetModuleHandleW(L"kernel32.dll"), "GetTickCount"));
     assert(foreign);
+    buffer[0] = 0xE9;
+    const auto relative = foreign - base - 5;
+    std::memcpy(buffer.data() + 1, &relative, sizeof(relative));
+    assert(ExternalBranchTarget(base, 0xE9) == foreign);
+    assert(!ExternalBranchTarget(base, 0xE8));
+    assert(!ExternalBranchTarget(base, 0xE9, L"missing.asi"));
+    const auto local = reinterpret_cast<uintptr_t>(Stub) - base - 5;
+    std::memcpy(buffer.data() + 1, &local, sizeof(local));
+    assert(!ExternalBranchTarget(base, 0xE9));
+    buffer = original;
     for (bool restored : {false, true}) {
         buffer = original;
         if (!restored) {

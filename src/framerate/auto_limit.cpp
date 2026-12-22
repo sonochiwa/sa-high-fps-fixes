@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 
 namespace hff::framerate {
 
@@ -33,6 +34,7 @@ struct AutoLimitCaps {
 };
 
 SitePatch g_menuBackgroundPatch{};
+uintptr_t g_menuNext = kMenuBackgroundTarget;
 AutoLimitCaps g_autoLimit{};
 bool g_autoLimitTogglesGate{};
 bool g_autoLimitActive{};
@@ -215,7 +217,7 @@ __declspec(naked) void MenuBackgroundThunk() {
         call OnPauseMenuBackground
         popad
         popfd
-        jmp kMenuBackgroundTarget
+        jmp dword ptr [g_menuNext]
     }
 }
 
@@ -261,12 +263,22 @@ void InstallAutoFpsLimit() {
         // plugin-sdk's `drawMenuBackgroundEvent` chains through this call, so
         // it is never contested.
         ExemptFromConflictGuard(kMenuBackground);
+        auto expected = kExpectedMenuBackground;
+        const auto next = ExternalBranchTarget(kMenuBackground, 0xE9);
+        if (next) {
+            // Keep the entire plugin-sdk event chain. Reconstruct the exact
+            // branch so a concurrent change still fails InstallJump's check.
+            const uint32_t displacement = next - (kMenuBackground + expected.size());
+            std::memcpy(expected.data() + 1, &displacement, sizeof(displacement));
+            g_menuNext = next;
+        }
         if (!InstallJump(g_menuBackgroundPatch, kMenuBackground,
-                         &MenuBackgroundThunk, kExpectedMenuBackground)) {
+                         &MenuBackgroundThunk, expected)) {
             CountInstall(false);
             Log("Pause menu limit unavailable.");
             return;
         }
+        if (next) { LogSiteTakeover(kMenuBackground, next, "preserved the menu callback chain."); }
         CountInstall(true);
     }
 }

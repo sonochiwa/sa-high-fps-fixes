@@ -1,6 +1,7 @@
 // Shared by the rate enum and the INI key table. Order is independent of installation.
 HFF_MECHANIC(carSteering)
 HFF_MECHANIC(bikeSteering)
+HFF_MECHANIC(planeAerodynamics)
 HFF_MECHANIC(planeSteering)
 HFF_MECHANIC(wheelFriction)
 HFF_MECHANIC(carWheelSlip)

@@ -22,6 +22,15 @@ for %%i in (0 1 2 3 4 5) do (
     door-tests.exe %%i || exit /b 1
 )
 echo Door, ladder and chassis conflicts passed.
+cl /nologo /std:c++17 /EHsc /DUNICODE /DNOMINMAX /I..\..\src ..\..\tests\wheel_tests.cpp ^
+ ..\..\src\vehicles\wheels.cpp /Fe:wheel-tests.exe /link /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" || exit /b 1
+wheel-tests.exe || exit /b 1
+echo Wheel friction relocation checks passed.
+cl /nologo /std:c++17 /EHsc /DUNICODE /DNOMINMAX /I..\..\src ..\..\tests\car_control_tests.cpp ^
+ ..\..\src\vehicles\roof_rocking.cpp /Fe:car-control-tests.exe /link /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" || exit /b 1
+car-control-tests.exe 0 || exit /b 1
+car-control-tests.exe 1 || exit /b 1
+echo Shared automobile control checks passed.
 cl /nologo /std:c++17 /EHsc /DUNICODE /DNOMINMAX /I..\..\src /I..\..\vendor\minhook\include ^
  ..\..\tests\frame_hook_tests.cpp ..\..\src\game\frame_hook.cpp ..\..\src\core\fixes.cpp ^
  /Fe:frame-tests.exe /link /OPT:NOICF /MANIFEST:EMBED /MANIFESTUAC:"level='asInvoker' uiAccess='false'" || exit /b 1

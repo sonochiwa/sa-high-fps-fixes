@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.0.3
+
+- Fixed a startup hang reported on Excellent RP. In SA-MP, the plugin
+  waits for the game world to load before reading the INI and setting up
+  hooks. Single-player menus still get their FPS limit at startup.
+- Added support for wheel friction constants relocated by fastman92 Limit
+  Adjuster. Thanks to @arsum22 for the report and suggested fixes in #6.
+- Restored parked car suspension settling and roof rocking on Excellent RP
+  while preserving the SA-MP and Exsellent client callbacks.
+- Improved compatibility with FramerateVigilante for swimming, buoyancy
+  and menu limits. A lower active gameplay cap still applies on pause.
+- Reduced differences in plane thrust and lift at high FPS. Holding W
+  before flight school unlocks the controls no longer causes a brief
+  nose-down input. The original launch speed is unchanged.
+
+**Updating from 2.0.x?** Replace only `HighFpsFixes.asi`. Your existing INI
+works. The new `[physics]` setting `planeAerodynamics` defaults to `inherit`
+and follows `targetFPS`. The flight school input fix uses `planeSteering`.
+
+**Updating from 1.x?** Back up your settings, replace both the ASI and INI,
+and reapply custom settings manually. Russian and Brazilian Portuguese
+INIs are in `locales/ru` and `locales/pt-BR`.
+
 ## 2.0.2
 
 - Fixed cars repeatedly rolling over without steering input at high FPS.

@@ -106,7 +106,6 @@ constexpr std::array<uint8_t, 7> kExpectedBikeDamageKnockOffRider{
 // `fstp [esp+0x14]; fstp st(0)`.
 constexpr uintptr_t kBikeLeanTarget = 0x006BBB0D;
 constexpr uintptr_t kBikeLeanTargetReturn = 0x006BBB13;
-constexpr uintptr_t kGravityConstant = 0x00863984;
 constexpr std::array<uint8_t, 6> kExpectedBikeLeanTarget{
     0xD9, 0x5C, 0x24, 0x14, 0xDD, 0xD8
 };

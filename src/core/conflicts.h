@@ -26,6 +26,9 @@ bool SiteMayOverrideConflicts(uintptr_t address);
 // write over.
 ForeignBranch AnalyzeForeignBranch(uintptr_t address, const uint8_t* reference,
                                    size_t size);
+// Resolve a direct branch to executable code in another loaded image.
+// A named owner is required when recognizing a specific mod's correction.
+uintptr_t ExternalBranchTarget(uintptr_t address, uint8_t opcode, const wchar_t* owner = nullptr);
 void LogSiteTakeover(uintptr_t address, uintptr_t target, const char* how);
 // Called once a frame from the game thread once every fix is installed.
 void __cdecl GuardInstalledSites();
